@@ -2277,8 +2277,15 @@ void DisplayCarSmoke(int carIdx, const CarRenderPose *pose)
             }
             if ((surf & SURFACE_FLAG_APPLY_TEXTURE) == 0)
                 game_render_quad_screen(g_pGameRenderer, &CarPol, TEXTURE_HANDLE_INVALID, NULL);
-            else
+            else {
+                /* FAT3D: "Modern smoke and fire" for the streaks too (a
+                 * damaged car's flames): the quad runs from the tail (top,
+                 * v = 0) to the head at the car (bottom, v = 1), which is
+                 * how the flame shader draws a flame: hot base, licking tip. */
+                float fSeed = (float)(carIdx * 32 + i) * 0.6180339887f;
+                game_render_set_particle_seed(g_pGameRenderer, fSeed - floorf(fSeed));
                 game_render_quad_screen(g_pGameRenderer, &CarPol, game_render_get_texture_handle(g_pGameRenderer, 18), NULL);
+            }
         } else {
             float proj = (double)VIEWDIST * p->fSize * invZ;
             int iSize = d2i(proj);

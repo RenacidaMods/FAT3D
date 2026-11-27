@@ -117,16 +117,20 @@ float4 main(PixelInput input) : SV_Target
         halo  = exp(-r * r * 2.5) * (1.0 - age) * 0.30 * saturate(1.0 - r);
     } else if (kind < 1.5) {
         /* Flame: licks rising from the base, hottest at the bottom. */
+        /* Ragged, flickering tongues: two noise layers rising at different
+         * speeds bend and tear the edges, and the tip breaks up and fades. */
         float y  = 1.0 - input.uv.y;                    /* 0 bottom .. 1 top */
-        float n1 = fbm(float3(p.x * 3.0 + seed, y * 2.6 - t * 3.2, seed + t * 0.3));
-        float width = (1.0 - y) * 0.70 + 0.06;
-        float sway  = (n1 - 0.47) * 0.55 * y;
+        float n1 = fbm(float3(p.x * 2.5 + seed, y * 2.0 - t * 3.5, seed + t * 0.4));
+        float n2 = fbm(float3(p.x * 6.0 - seed, y * 5.0 - t * 6.0, seed));
+        float width = (1.0 - y) * 0.85 + 0.10;
+        float sway  = (n1 - 0.47) * 0.8 * y;
         float d = 1.0 - abs(p.x + sway) / width;
-        d = saturate(d * 1.3 + (n1 - 0.47) * 1.2) * saturate((1.0 - y) * 1.6);
-        d *= edge;
-        float heat = saturate(d * 1.5 - y * 0.45 - age * 0.25 + 0.1);
+        d = saturate(d * 1.2 + (n1 - 0.47) * 1.4 + (n2 - 0.47) * 0.6)
+          * saturate((1.0 - y) * 1.4 + (n1 - 0.47) * 0.8);
+        d *= saturate((1.0 - abs(p.x)) * 5.0) * saturate(input.uv.y * 8.0);   /* off the quad's edges */
+        float heat = saturate(d * 1.2 - y * 0.6 - age * 0.25 + 0.05);
         col   = fire_ramp(heat);
-        alpha = smoothstep(0.03, 0.35, d);
+        alpha = smoothstep(0.03, 0.4, d) * saturate(1.15 - y);
         emit  = 1.0;
         halo  = exp(-r * r * 3.0) * 0.18 * saturate(1.0 - r);
     } else {
