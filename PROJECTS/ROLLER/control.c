@@ -879,6 +879,7 @@ static void control_ticks(int iMaxTicks, int iReturnIfNoTick)
                                             // Handle replay data and update stunt system
       DoReplayData();
     updatestunts();
+    engine_sound_track_speeds();   /* FAT3D: once a tick, for "Responsive engine sound" */
     if (net_sim_puppet_hook)
       net_sim_puppet_hook();
 #ifndef NDEBUG

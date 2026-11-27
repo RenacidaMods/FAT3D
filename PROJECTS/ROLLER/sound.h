@@ -412,6 +412,13 @@ void enginesounds2(int iPlayer1Car, int iPlayer2Car);
 void enginesounds(int iFocusCarIndex);
 void loopsample(int iCarIdx, int iSampleIdx, int iVolume, int iPitch, int iPan);
 void enginesound(int iCarIdx, float fListenerDopplerVel, float fCarDopplerVel, float fDistance, int iStereoVolume);
+/* FAT3D: "Responsive engine sound". Called once per game tick: notes each
+ * car's speed, so a sudden drop (a crash) is seen. */
+void engine_sound_track_speeds(void);
+/* FAT3D: the RPM ratio the engine sound uses: the car's own, except after a
+ * crash, when it follows the car's real speed in its gear until that catches
+ * up with the revs. Sound only; the physics never see it. */
+float engine_sound_rpm(int iCarIdx);
 void startmusic(int iSong);
 void stopmusic();
 bool MusicBackendAvailable(void);

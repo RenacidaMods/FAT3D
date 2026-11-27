@@ -3089,6 +3089,63 @@ void loopsample(int iCarIdx, int iSample, int iVolume, int iPitch, int iPan)
 
 //-------------------------------------------------------------------------------------------------
 //0003DB40
+//-------------------------------------------------------------------------------------------------
+/* FAT3D: "Responsive engine sound".
+ *
+ * The engine pitch follows the RPM ratio, and with the throttle held that
+ * comes from engine power, not from how fast the car is going: it falls at
+ * most 0.03 a tick. A crash cuts the speed at once, but the revs (and the
+ * sound) stay at full song while the car claws its speed back at 2 a tick.
+ *
+ * So once a tick each car's speed is noted. A drop of more than 8 in one tick
+ * (normal braking is capped at 6) marks a crash; until the car's real speed
+ * in its gear catches up with the revs, the sound follows that speed instead.
+ * Nothing here feeds back into the physics. */
+static float s_fEngineSoundLastSpeed[16];
+static bool  s_bEngineSoundImpact[16];
+
+void engine_sound_track_speeds(void)
+{
+  /* Replays store speed packed with status bits, so it jumps about there:
+   * leave replays (and the cars in them) to the original sound. */
+  if (replaytype == 2) {
+    for (int i = 0; i < 16; ++i)
+      s_bEngineSoundImpact[i] = false;
+    return;
+  }
+  for (int i = 0; i < numcars && i < 16; ++i) {
+    float fSpeed = (float)fabs(Car[i].fFinalSpeed);
+    if (s_fEngineSoundLastSpeed[i] - fSpeed > 8.0f)
+      s_bEngineSoundImpact[i] = true;
+    s_fEngineSoundLastSpeed[i] = fSpeed;
+  }
+}
+
+float engine_sound_rpm(int iCarIdx)
+{
+  tCar *pCar = &Car[iCarIdx];
+  float fRPM = pCar->fRPMRatio;
+  if (!g_bResponsiveEngineSound || iCarIdx < 0 || iCarIdx >= 16 || !s_bEngineSoundImpact[iCarIdx])
+    return fRPM;
+  int iGear = (char)pCar->byGearAyMax;
+  float fHealth = (pCar->fHealth + 34.0f) * 0.01f;
+  if (fHealth > 1.0f)
+    fHealth = 1.0f;
+  if (iGear < 0 || fHealth <= 0.0f) {          // reverse or neutral: leave it to the game
+    s_bEngineSoundImpact[iCarIdx] = false;
+    return fRPM;
+  }
+  float fGearTop = CarEngines.engines[pCar->byCarDesignIdx].pSpds[iGear] * fHealth;
+  if (fGearTop <= 1.0f)
+    return fRPM;
+  float fSpeedRPM = (float)fabs(pCar->fFinalSpeed) / fGearTop + 0.05f;
+  if (fSpeedRPM >= fRPM) {                     // caught up: back to the game's revs
+    s_bEngineSoundImpact[iCarIdx] = false;
+    return fRPM;
+  }
+  return fSpeedRPM;
+}
+
 void enginesound(int iCarIdx, float fListenerDopplerVel, float fCarDopplerVel, float fDistance, int iStereoVolume)
 {
   double dVolumeCalc; // st7
@@ -3156,7 +3213,7 @@ void enginesound(int iCarIdx, float fListenerDopplerVel, float fCarDopplerVel, f
       iFinalEngineVolume = 0;
     if (fDistance >= 1048576.0)
       iFinalEngineVolume = 0;
-    dBasePitch = Car[iCarIdx].fRPMRatio * 100000.0 + 8192.0;// Calculate engine pitch: base RPM + wheel spin effect
+    dBasePitch = engine_sound_rpm(iCarIdx) * 100000.0 + 8192.0;// Calculate engine pitch: base RPM + wheel spin effect (FAT3D: drops after a crash, see engine_sound_rpm)
     //_CHP();
     dWheelSpinPitch = Car[iCarIdx].fWheelSpinAccumulation * 50000.0 / (Car[iCarIdx].fWheelSpinAccumulation + 2000.0) + (double)(int)dBasePitch;
     //_CHP();

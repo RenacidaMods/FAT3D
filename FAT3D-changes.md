@@ -31,6 +31,7 @@ All the lighting and effects below are **GPU renderer only**. The original softw
 | Modern smoke and fire | Modern smoke and fire (`ModernSmokeFire`), needs anti-aliasing off | On |
 | HUD scale and map scale | HUD scale (`HUDScale`), Map scale (`HUDMapScale`) | 100% |
 | Instant keyboard steering | Instant keyboard steering (`InstantKeyboardSteering`) | Off |
+| Responsive engine sound | Responsive engine sound (`ResponsiveEngineSound`) | On |
 | CD music from MP3 | music source "CD" | |
 | Reset graphics | Reset graphics | restores all of the above |
 
@@ -94,6 +95,7 @@ All of these share **one sun** (`scene_render_gpu_sun_direction()`: towards (0.6
 
 ## Sound
 
+- **Responsive engine sound:** the engine pitch follows the RPM ratio, and with the throttle held that comes from engine power, not from how fast the car is going, falling at most 0.03 a tick. So after hitting a wall or a car, the speed dropped at once but the engine kept screaming at full revs while the car clawed its speed back (2 a tick); the same in V1.0 and V2.0. Now each car's speed is noted once a tick; a drop of more than 8 in one tick (normal braking is capped at 6) marks a crash, and until the car's real speed in its gear catches up with the revs, the pitch follows that speed. Sound only: the physics never see it. Off in replays, which store speed packed with status bits (27/11/2026).
 - **CD music from MP3:** `audio\track02.mp3` onwards play as the CD soundtrack (streamed with the public-domain dr_mp3 decoder), for players whose disc image has no audio tracks.
 - **Audio crash fix:** SDL 3.2.22 left a stale link in its device list when Windows switched the default sound output, so closing a sound stream later crashed (the same crash as ROLLER issue 307). FAT3D builds against https://github.com/RenacidaMods/SDL branch `renacida-audio-fix`: the SDL ROLLER pins, plus SDL main's three-line fix.
 

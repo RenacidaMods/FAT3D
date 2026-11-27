@@ -467,6 +467,16 @@ void loopsample(int iCarIdx, int iSampleIdx, int iVolume, int iPitch, int iPan)
   (void)iPan;
 }
 
+void engine_sound_track_speeds(void)
+{
+}
+
+float engine_sound_rpm(int iCarIdx)
+{
+  (void)iCarIdx;
+  return 0.0f;
+}
+
 void enginesound(int iCarIdx, float fListenerDopplerVel, float fCarDopplerVel,
                  float fDistance, int iStereoVolume)
 {

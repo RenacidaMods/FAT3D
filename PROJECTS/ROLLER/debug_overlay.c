@@ -1405,6 +1405,14 @@ static void DrawDebugPanel(DebugOverlay *pOverlay) {
       InputSaveConfig();
     }
 
+    /* FAT3D: engine pitch follows the real speed straight after a crash. */
+    int bResponsiveEngine = (int)g_bResponsiveEngineSound;
+    nk_layout_row_dynamic(pCtx, DEBUG_ROW_H, 1);
+    if (nk_checkbox_label(pCtx, "Responsive engine sound", &bResponsiveEngine)) {
+      g_bResponsiveEngineSound = (bool)bResponsiveEngine;
+      InputSaveConfig();
+    }
+
     int bNoclip = (int)g_bNoclip;
     nk_layout_row_dynamic(pCtx, DEBUG_ROW_H, 1);
     if (nk_checkbox_label(pCtx, "Noclip", &bNoclip)) {

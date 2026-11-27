@@ -17,6 +17,7 @@ extern bool g_bAirborneCollisions;
 extern bool g_bAINoCheatStart;
 extern bool g_bFixCarMenuBug;
 extern bool g_bImprovedJumpLanding;
+extern bool g_bResponsiveEngineSound; /* FAT3D: engine pitch drops straight after a crash (sound only) */
 extern bool g_bInstantKeyboardSteering; /* keys give full lock at once and centre on release, like a gamepad stick */
 extern bool g_bNoclip;
 extern bool g_bShowCarOnExplosion; /* true = keep car mesh visible during explosion animation */

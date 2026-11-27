@@ -3195,6 +3195,13 @@ static int InputParseDebugSetting(const char *szName, const char *szValue)
     return 1;
   }
 
+  if (InputStringEqualsNoCase(szName, "ResponsiveEngineSound")) {
+    if (!InputParseBoolSetting(szValue, &bValue))
+      return 0;
+    g_bResponsiveEngineSound = bValue;
+    return 1;
+  }
+
   if (InputStringEqualsNoCase(szName, "InstantKeyboardSteering")) {
     if (!InputParseBoolSetting(szValue, &bValue))
       return 0;
@@ -3867,6 +3874,7 @@ void InputSaveConfig(void)
   fprintf(fp, "FixCarMenuBug=%d\n", g_bFixCarMenuBug ? 1 : 0);
   fprintf(fp, "ImprovedJumpLanding=%d\n", g_bImprovedJumpLanding ? 1 : 0);
   fprintf(fp, "InstantKeyboardSteering=%d\n", g_bInstantKeyboardSteering ? 1 : 0);
+  fprintf(fp, "ResponsiveEngineSound=%d\n", g_bResponsiveEngineSound ? 1 : 0);
   fprintf(fp, "HardwareRendering=%d\n",
           menu_render_get_pending_mode(GetMenuRenderer()) == MENU_RENDER_GPU ? 1 : 0);
   fprintf(fp, "TextureFilter=%s\n",
