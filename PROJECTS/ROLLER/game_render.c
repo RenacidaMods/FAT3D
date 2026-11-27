@@ -868,9 +868,29 @@ void game_render_free_blocks(GameRenderer *renderer, int slot) {
 
 // Draw calls
 
+/* FAT3D: seed for the next puff (see game_render_set_particle_seed); < 0 = not a puff. */
+static float s_fNextPuffSeed = -1.0f;
+
+void game_render_set_particle_seed(GameRenderer *renderer, float seed) {
+    (void)renderer;
+    s_fNextPuffSeed = seed;
+}
+
+void game_render_set_modern_fire(GameRenderer *renderer, bool on) {
+#if defined(IS_WASM)
+    (void)renderer; (void)on;
+#else
+    if (renderer && renderer->gpu)
+        scene_render_gpu_set_modern_fire(renderer->gpu, on);
+#endif
+}
+
 void game_render_quad_screen(GameRenderer *renderer, tPolyParams *poly,
                       TextureHandle handle,
                       const uint8 *palette_remap) {
+    float fPuffSeed = s_fNextPuffSeed;
+    s_fNextPuffSeed = -1.0f;
+    (void)fPuffSeed;
     if (!renderer)
         return;
 
@@ -902,12 +922,30 @@ void game_render_quad_screen(GameRenderer *renderer, tPolyParams *poly,
          * substitutes index 0 with the car's runtime colour; this is the GPU equivalent. */
         int tex_idx_gpu = game_render_texture_index_from_handle(handle);
         int tile_idx    = poly->iSurfaceType & SURFACE_MASK_TEXTURE_INDEX;
+        /* FAT3D: modern smoke and fire. The generic texture bank's tiles say
+         * what a puff is: 13-20 an explosion as it ages, 4-7 flames, 21-23
+         * smoke, 0 a thin wisp. The colour then carries kind/4, age and
+         * seed for the fire shader (the tile shader ignores the tint). */
+        if (tex_idx_gpu == 18 && fPuffSeed >= 0.0f && scene_render_gpu_modern_fire(renderer->gpu)) {
+            float fKind = -1.0f, fAge = 0.0f;
+            if (tile_idx >= 13 && tile_idx <= 20)      { fKind = 0.0f; fAge = (float)(tile_idx - 13) / 7.0f; }
+            else if (tile_idx >= 4 && tile_idx <= 7)   { fKind = 1.0f; fAge = (float)(tile_idx - 4) / 3.0f; }
+            else if (tile_idx >= 21 && tile_idx <= 23) { fKind = 2.0f; fAge = (float)(tile_idx - 21) / 2.0f; }
+            else if (tile_idx == 0)                    { fKind = 3.0f; }
+            if (fKind >= 0.0f) {
+                cr = fKind / 4.0f;
+                cg = fAge;
+                cb = fPuffSeed;
+                scene_render_gpu_set_particle_modern(renderer->gpu, true);
+            }
+        }
         SDL_GPUTexture *gpuTex = (tex_idx_gpu == 18)
             ? scene_render_gpu_get_particle_tile_texture(renderer->gpu, 18, tile_idx)
             : scene_render_gpu_get_tile_texture(renderer->gpu, tex_idx_gpu, tile_idx);
         if (gpuTex && scene_render_gpu_screen_quad_textured(renderer->gpu, ndcX, ndcY,
                                                             gpuTex, cr, cg, cb, ca))
             return;
+        scene_render_gpu_set_particle_modern(renderer->gpu, false);
         /* Tile unavailable — flat colour on the GPU depth-tested path. */
         scene_render_gpu_screen_quad_flat(renderer->gpu, ndcX, ndcY, cr, cg, cb, ca);
         return;

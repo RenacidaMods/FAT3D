@@ -2292,8 +2292,12 @@ void DisplayCarSmoke(int carIdx, const CarRenderPose *pose)
             CarPol.vertices[3].x = sx + scSize; CarPol.vertices[3].y = sy + scSize;
             if ((CarPol.iSurfaceType & SURFACE_FLAG_APPLY_TEXTURE) == 0)
                 game_render_quad_screen(g_pGameRenderer, &CarPol, TEXTURE_HANDLE_INVALID, NULL);
-            else
+            else {
+                /* FAT3D: a steady per-slot seed for "Modern smoke and fire". */
+                float fSeed = (float)(carIdx * 32 + i) * 0.6180339887f;
+                game_render_set_particle_seed(g_pGameRenderer, fSeed - floorf(fSeed));
                 game_render_quad_screen(g_pGameRenderer, &CarPol, game_render_get_texture_handle(g_pGameRenderer, 18), NULL);
+            }
         }
     }
 }

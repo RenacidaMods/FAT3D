@@ -1212,6 +1212,20 @@ static void DrawLookSettings(struct nk_context *pCtx, bool bGPU) {
       InputSaveConfig();
     }
   }
+
+  /* FAT3D: procedural smoke and fire with soft edges. Like ambient
+   * occlusion it needs the depth copy, so MSAA off; with AA on the puffs
+   * keep their 1995 tiles, and the label says so. */
+  {
+    nk_layout_row_dynamic(pCtx, DEBUG_ROW_H, 1);
+    int bFire = (int)g_bModernFire;
+    if (nk_checkbox_label(pCtx, g_iAntiAliasing ? "Modern smoke and fire (needs AA off)"
+                                                 : "Modern smoke and fire", &bFire)) {
+      g_bModernFire = (bool)bFire;
+      game_render_set_modern_fire(g_pGameRenderer, g_bModernFire);
+      InputSaveConfig();
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1791,7 +1805,7 @@ static void DrawDebugPanel(DebugOverlay *pOverlay) {
         g_fCarShine       = 1.0f;  g_fCarShineGlint  = 4.0f;  g_fCarShineDark = 0.55f;
         g_fCarShineSmooth = 1.0f;  g_fCarShineBevel = 0.25f;
         g_fSkyGradient    = 1.0f;  g_fSunShade      = 0.6f;
-        g_fCarShadows     = 0.6f;
+        g_fCarShadows     = 0.6f;  g_bModernFire    = true;
         g_fMirrorFov      = 0.75f;
         g_fBrightness     = 0.0f;  g_fContrast       = 1.0f;
         g_fGamma          = 1.0f;  g_fSaturation     = 1.0f;
@@ -1820,6 +1834,7 @@ static void DrawDebugPanel(DebugOverlay *pOverlay) {
         game_render_set_sky_gradient(g_pGameRenderer,    g_fSkyGradient);
         game_render_set_sun_shade(g_pGameRenderer,       g_fSunShade);
         game_render_set_car_shadows(g_pGameRenderer,     g_fCarShadows);
+        game_render_set_modern_fire(g_pGameRenderer,     g_bModernFire);
         game_render_set_brightness(g_pGameRenderer,      g_fBrightness);
         game_render_set_contrast(g_pGameRenderer,        g_fContrast);
         game_render_set_gamma(g_pGameRenderer,           g_fGamma);

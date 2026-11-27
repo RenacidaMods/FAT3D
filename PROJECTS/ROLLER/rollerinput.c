@@ -3395,6 +3395,12 @@ static int InputParseDebugSetting(const char *szName, const char *szValue)
     return 1;
   }
 
+  if (InputStringEqualsNoCase(szName, "ModernSmokeFire")) {
+    g_bModernFire = InputStringEqualsNoCase(szValue, "On") ||
+                    InputStringEqualsNoCase(szValue, "1")  ||
+                    InputStringEqualsNoCase(szValue, "True");
+    return 1;
+  }
   if (InputStringEqualsNoCase(szName, "AmbientOcclusion")) {
     g_bAmbientOcclusion = InputStringEqualsNoCase(szValue, "On") ||
                           InputStringEqualsNoCase(szValue, "1")  ||
@@ -3920,6 +3926,7 @@ void InputSaveConfig(void)
   fprintf(fp, "SkyGradient=%.2f\n", g_fSkyGradient);
   fprintf(fp, "SunShading=%.2f\n", g_fSunShade);
   fprintf(fp, "CarShadows=%.2f\n", g_fCarShadows);
+  fprintf(fp, "ModernSmokeFire=%s\n", g_bModernFire ? "On" : "Off");
   fprintf(fp, "Brightness=%.2f\n", g_fBrightness);
   fprintf(fp, "FovMultiplier=%.2f\n", g_fFovMultiplier);
   fprintf(fp, "MirrorFov=%.2f\n", g_fMirrorFov);

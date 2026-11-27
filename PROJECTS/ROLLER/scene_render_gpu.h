@@ -251,6 +251,14 @@ void scene_render_gpu_screen_quad_flat(SceneRendererGPU *r,
  * Reset to false each begin_frame. */
 void scene_render_gpu_set_particle_after_signs(SceneRendererGPU *r, bool late);
 
+/* FAT3D: modern smoke and fire. set_particle_modern marks the next textured
+ * quad as a puff for the procedural fire shader (its colour then carries
+ * kind/4, age, seed and opacity instead of a tint). Where that shader can't
+ * run (MSAA, mirror views, readback) the quad draws with its tile as before. */
+void scene_render_gpu_set_particle_modern(SceneRendererGPU *r, bool modern);
+void scene_render_gpu_set_modern_fire(SceneRendererGPU *r, bool on);
+bool scene_render_gpu_modern_fire(const SceneRendererGPU *r);
+
 /* Set the per-particle NDC depth used by subsequent screen_quad_* calls.
  * 0.0 = near plane (always passes depth test). Reset to 0 each begin_frame. */
 void scene_render_gpu_set_particle_ndcz(SceneRendererGPU *r, float ndcZ);

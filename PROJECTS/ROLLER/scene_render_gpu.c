@@ -520,9 +520,17 @@ struct SceneRendererGPU {
         int             start; /* first vertex index in texParticleVerts */
         int             count; /* number of vertices in this range */
         bool            late;  /* drawn after the signs (name tags) */
+        bool            modern; /* smoke/fire drawn by the procedural fire shader when it can be */
     }                          texParticleRanges[SCENE_GPU_MAX_TEX_RANGES];
     int                        texParticleRangeCount;
     bool                       particleLate; /* see scene_render_gpu_set_particle_after_signs */
+
+    /* ---- FAT3D: modern smoke and fire (procedural shader, soft depth fade) ---- */
+    SDL_GPUGraphicsPipeline   *firePipeline;  /* non-MSAA, drawn after the depth copy */
+    bool                       modernFire;    /* setting */
+    bool                       particleModern; /* the next textured quad is a modern puff */
+    float                      effectTime;    /* seconds, animates the fire */
+    Uint64                     effectFrame;
 };
 
 /* ==========================================================================
@@ -1351,6 +1359,8 @@ static bool find_dxil_shader(const unsigned char *pbySpirv,
     MATCH_DXIL_SHADER(game_particle_pixel)
     MATCH_DXIL_SHADER(game_particle_tex_vertex)
     MATCH_DXIL_SHADER(game_particle_tex_pixel)
+    MATCH_DXIL_SHADER(game_fire_vertex)
+    MATCH_DXIL_SHADER(game_fire_pixel)
 #undef MATCH_DXIL_SHADER
     return false;
 }
@@ -2111,6 +2121,66 @@ static SDL_GPUGraphicsPipeline *make_tex_particle_pipeline(SceneRendererGPU *r,
     return SDL_CreateGPUGraphicsPipeline(r->device, &pi);
 }
 
+/* FAT3D: modern smoke and fire. Same vertex layout as the textured particles;
+ * premultiplied alpha (fire adds light, smoke covers); no hardware depth test,
+ * because the shader fades the puff against the depth copy itself. Single
+ * sample only: it draws in the non-MSAA pass after the depth copy. */
+static SDL_GPUGraphicsPipeline *make_fire_pipeline(SceneRendererGPU *r,
+                                                   SDL_GPUShader *vert,
+                                                   SDL_GPUShader *frag)
+{
+    SDL_GPUVertexAttribute attrs[3] = {
+        {.location=0, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
+         .offset=(Uint32)offsetof(SceneGPUTexParticleVertex, x)},
+        {.location=1, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
+         .offset=(Uint32)offsetof(SceneGPUTexParticleVertex, u)},
+        {.location=2, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
+         .offset=(Uint32)offsetof(SceneGPUTexParticleVertex, r)},
+    };
+    SDL_GPUVertexBufferDescription binding = {
+        .pitch      = sizeof(SceneGPUTexParticleVertex),
+        .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX
+    };
+    SDL_GPUColorTargetDescription ct = {
+        .format = r->colorTargetFormat,
+        .blend_state = {
+            .enable_blend          = true,
+            .src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+            .dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+            .color_blend_op        = SDL_GPU_BLENDOP_ADD,
+            .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+            .dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+            .alpha_blend_op        = SDL_GPU_BLENDOP_ADD
+        }
+    };
+    SDL_GPUGraphicsPipelineCreateInfo pi = {
+        .vertex_shader   = vert,
+        .fragment_shader = frag,
+        .primitive_type  = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+        .vertex_input_state = {
+            .vertex_attributes          = attrs,
+            .num_vertex_attributes      = 3,
+            .vertex_buffer_descriptions = &binding,
+            .num_vertex_buffers         = 1
+        },
+        .target_info = {
+            .color_target_descriptions = &ct,
+            .num_color_targets         = 1,
+            .has_depth_stencil_target  = true,
+            .depth_stencil_format      = SDL_GPU_TEXTUREFORMAT_D32_FLOAT
+        },
+        .depth_stencil_state = {
+            .enable_depth_test  = false,
+            .enable_depth_write = false,
+            .compare_op         = SDL_GPU_COMPAREOP_ALWAYS
+        },
+        .multisample_state = { .sample_count = SDL_GPU_SAMPLECOUNT_1 }
+    };
+    pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+    pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+    return SDL_CreateGPUGraphicsPipeline(r->device, &pi);
+}
+
 static SDL_GPUGraphicsPipeline *make_hud_pipeline(SceneRendererGPU *r,
                                                    SDL_GPUShader *vert,
                                                    SDL_GPUShader *frag)
@@ -2331,6 +2401,22 @@ SceneRendererGPU *scene_render_gpu_create(SDL_GPUDevice *device, SDL_Window *win
     SDL_ReleaseGPUShader(device, tpf);
     if (!r->texParticlePipeline) goto fail;
 
+    /* ---- FAT3D: modern smoke and fire (optional: falls back to the tiles) ---- */
+    {
+        SDL_GPUShader *fv = load_shader(device, SDL_GPU_SHADERSTAGE_VERTEX,
+            game_fire_vertex_spirv, game_fire_vertex_spirv_size,
+            game_fire_vertex_msl,   game_fire_vertex_msl_size, 0, 0);
+        SDL_GPUShader *ff = load_shader(device, SDL_GPU_SHADERSTAGE_FRAGMENT,
+            game_fire_pixel_spirv,  game_fire_pixel_spirv_size,
+            game_fire_pixel_msl,    game_fire_pixel_msl_size,  1, 1);
+        if (fv && ff)
+            r->firePipeline = make_fire_pipeline(r, fv, ff);
+        if (!r->firePipeline)
+            SDL_Log("FIRE: modern smoke and fire unavailable: %s", SDL_GetError());
+        if (fv) SDL_ReleaseGPUShader(device, fv);
+        if (ff) SDL_ReleaseGPUShader(device, ff);
+    }
+
     /* ---- Static HUD full-screen quad (6 verts) ----
      * shadercross (HLSL→SPIR-V) negates SV_Position.y to convert from D3D
      * convention (y=+1 top) to Vulkan (y=-1 top).  Supply D3D-convention Y so
@@ -2494,6 +2580,7 @@ void scene_render_gpu_destroy(SceneRendererGPU *r)
     if (r->particleVertXfer)    SDL_ReleaseGPUTransferBuffer(r->device, r->particleVertXfer);
     free(r->particleVerts);
     if (r->texParticlePipeline) SDL_ReleaseGPUGraphicsPipeline(r->device, r->texParticlePipeline);
+    if (r->firePipeline)        SDL_ReleaseGPUGraphicsPipeline(r->device, r->firePipeline);
     if (r->texParticleVertBuf)  SDL_ReleaseGPUBuffer(r->device, r->texParticleVertBuf);
     if (r->texParticleVertXfer) SDL_ReleaseGPUTransferBuffer(r->device, r->texParticleVertXfer);
     free(r->texParticleVerts);
@@ -2552,6 +2639,21 @@ void scene_render_gpu_set_particle_after_signs(SceneRendererGPU *r, bool late)
     if (r) r->particleLate = late;
 }
 
+void scene_render_gpu_set_particle_modern(SceneRendererGPU *r, bool modern)
+{
+    if (r) r->particleModern = modern;
+}
+
+void scene_render_gpu_set_modern_fire(SceneRendererGPU *r, bool on)
+{
+    if (r) r->modernFire = on;
+}
+
+bool scene_render_gpu_modern_fire(const SceneRendererGPU *r)
+{
+    return r && r->modernFire;
+}
+
 void scene_render_gpu_set_particle_ndcz(SceneRendererGPU *r, float ndcZ)
 {
     if (r) r->particleNdcZ = ndcZ;
@@ -2605,17 +2707,21 @@ bool scene_render_gpu_screen_quad_textured(SceneRendererGPU *r,
      * Only checking the last range (not searching) guarantees each range's vertices
      * are contiguous in the flat buffer even when tiles interleave across particles. */
     int ri;
+    bool modern = r->particleModern && !r->particleLate;
+    r->particleModern = false;   /* applies to one quad only */
     if (r->texParticleRangeCount > 0 &&
         r->texParticleRanges[r->texParticleRangeCount - 1].tex == tex &&
-        r->texParticleRanges[r->texParticleRangeCount - 1].late == r->particleLate) {
+        r->texParticleRanges[r->texParticleRangeCount - 1].late == r->particleLate &&
+        r->texParticleRanges[r->texParticleRangeCount - 1].modern == modern) {
         ri = r->texParticleRangeCount - 1;
     } else {
         if (r->texParticleRangeCount >= SCENE_GPU_MAX_TEX_RANGES) return false;
         ri = r->texParticleRangeCount++;
-        r->texParticleRanges[ri].tex   = tex;
-        r->texParticleRanges[ri].start = r->texParticleVertCount;
-        r->texParticleRanges[ri].count = 0;
-        r->texParticleRanges[ri].late  = r->particleLate;
+        r->texParticleRanges[ri].tex    = tex;
+        r->texParticleRanges[ri].start  = r->texParticleVertCount;
+        r->texParticleRanges[ri].count  = 0;
+        r->texParticleRanges[ri].late   = r->particleLate;
+        r->texParticleRanges[ri].modern = modern;
     }
 
     static const float uvU[4] = {1.0f, 0.0f, 0.0f, 1.0f};
@@ -2676,6 +2782,7 @@ typedef struct {
     float           depth; /* mean NDC depth of its six vertices */
     SDL_GPUTexture *tex;
     bool            late;
+    bool            modern;
 } TexParticleQuadSort;
 
 static int compare_tex_particle_quads(const void *a, const void *b)
@@ -2703,7 +2810,8 @@ static void sort_tex_particles_back_to_front(SceneRendererGPU *r, int firstRange
             float sum = 0.0f;
             for (int k = 0; k < 6; k++) sum += r->texParticleVerts[v + k].z;
             s_quads[nQuads++] = (TexParticleQuadSort){ v, sum / 6.0f,
-                r->texParticleRanges[ri].tex, r->texParticleRanges[ri].late };
+                r->texParticleRanges[ri].tex, r->texParticleRanges[ri].late,
+                r->texParticleRanges[ri].modern };
         }
     }
     if (nQuads < 2) return;
@@ -2734,13 +2842,15 @@ static void sort_tex_particles_back_to_front(SceneRendererGPU *r, int firstRange
                6 * sizeof(SceneGPUTexParticleVertex));
         if (outRange > firstRange
             && r->texParticleRanges[outRange - 1].tex == s_quads[i].tex
-            && r->texParticleRanges[outRange - 1].late == s_quads[i].late) {
+            && r->texParticleRanges[outRange - 1].late == s_quads[i].late
+            && r->texParticleRanges[outRange - 1].modern == s_quads[i].modern) {
             r->texParticleRanges[outRange - 1].count += 6;
         } else {
-            r->texParticleRanges[outRange].tex   = s_quads[i].tex;
-            r->texParticleRanges[outRange].start = base + i * 6;
-            r->texParticleRanges[outRange].count = 6;
-            r->texParticleRanges[outRange].late  = s_quads[i].late;
+            r->texParticleRanges[outRange].tex    = s_quads[i].tex;
+            r->texParticleRanges[outRange].start  = base + i * 6;
+            r->texParticleRanges[outRange].count  = 6;
+            r->texParticleRanges[outRange].late   = s_quads[i].late;
+            r->texParticleRanges[outRange].modern = s_quads[i].modern;
             outRange++;
         }
     }
@@ -3509,9 +3619,15 @@ void scene_render_gpu_begin_frame(SceneRendererGPU *r)
     r->particleVertCount    = 0;
     r->particleNdcZ         = 0.0f;
     r->particleLate         = false;
+    r->particleModern       = false;
     r->useParticleNdcZv     = false;
     r->texParticleVertCount  = 0;
     r->texParticleRangeCount = 0;
+    /* Fire animation clock: real time in play; in GPU snapshots, frames at
+     * the game's 36 a second so the same replay frame always looks the same. */
+    r->effectFrame++;
+    r->effectTime = SnapshotGpuActive() ? (float)r->effectFrame / 36.0f
+                                        : (float)fmod((double)SDL_GetTicks() / 1000.0, 300.0);
     r->hudSrcBuf         = NULL;
     debug_overlay_surface_labels_reset();
     s_clickHit.active = false;
@@ -4287,12 +4403,17 @@ static bool scene_render_gpu_end_frame_internal(SceneRendererGPU *r,
         SDL_BindGPUVertexBuffers(rp, 0, &pvbb, 1);
         SDL_DrawGPUPrimitives(rp, (Uint32)r->particleVertCount, 1, 0, 0);
     }
+    /* FAT3D: modern smoke and fire draws after the depth copy (below), so
+     * only where that pass exists: no MSAA, not editor/parity readback. */
+    bool drawFire = drawTexParticles && r->modernFire && r->firePipeline && !useMSAA && !bExact
+                    && r->signDepthPipeline && r->signBkDepthPipeline && r->signDepthCopyTex;
     if (drawTexParticles) {
         SDL_BindGPUGraphicsPipeline(rp, r->texParticlePipeline);
         SDL_GPUBufferBinding tpvbb = {.buffer = r->texParticleVertBuf};
         SDL_BindGPUVertexBuffers(rp, 0, &tpvbb, 1);
         for (int ri = 0; ri < r->texParticleRangeCount; ri++) {
             if (r->texParticleRanges[ri].late) continue;   /* after the signs, below */
+            if (drawFire && r->texParticleRanges[ri].modern) continue;   /* after the depth copy */
             SDL_GPUTextureSamplerBinding tptsb = {
                 .texture = r->texParticleRanges[ri].tex,
                 .sampler = r->sampler
@@ -4369,6 +4490,7 @@ static bool scene_render_gpu_end_frame_internal(SceneRendererGPU *r,
         };
         rp = SDL_BeginGPURenderPass(r->cmdBuf, &colorInfoB, 1, &depthInfoB);
         SDL_SetGPUViewport(rp, &vp);
+
         SDL_BindGPUVertexBuffers(rp, 0, &vbb, 1);
         pfu.sun[3] = sunNow;        /* signs shade like the buildings they sit on */
         SDL_PushGPUFragmentUniformData(r->cmdBuf, 0, &pfu, sizeof(pfu));
@@ -4398,6 +4520,30 @@ static bool scene_render_gpu_end_frame_internal(SceneRendererGPU *r,
         if (r->signBkPipeline) {
             SDL_BindGPUGraphicsPipeline(rp, r->signBkPipeline);
             draw_cmd_kind(r, rp, &tsb, &shadowTsb, drawOrder, SCENE_GPU_DRAW_SIGN_BK);
+        }
+    }
+
+    /* FAT3D: modern smoke and fire, back to front (sorted above), faded
+     * against the depth copy. After the signs: signs don't write depth, and
+     * many trackside trees are signs, so drawn after the puffs a far tree
+     * painted over a nearer fireball. (A sign in front of a puff now gets
+     * covered instead; that's the rarer case.) drawFire implies the
+     * depth-copy pass above ran. */
+    if (drawFire) {
+        SDL_BindGPUGraphicsPipeline(rp, r->firePipeline);
+        SDL_GPUBufferBinding fvbb = {.buffer = r->texParticleVertBuf};
+        SDL_BindGPUVertexBuffers(rp, 0, &fvbb, 1);
+        SDL_GPUTextureSamplerBinding ftsb = {
+            .texture = r->signDepthCopyTex,
+            .sampler = r->samplerNearest
+        };
+        SDL_BindGPUFragmentSamplers(rp, 0, &ftsb, 1);
+        float fireParams[4] = { r->effectTime, SCENE_GPU_NEAR, SCENE_GPU_FAR, 600.0f };
+        SDL_PushGPUFragmentUniformData(r->cmdBuf, 0, fireParams, sizeof(fireParams));
+        for (int ri = 0; ri < r->texParticleRangeCount; ri++) {
+            if (!r->texParticleRanges[ri].modern || r->texParticleRanges[ri].late) continue;
+            SDL_DrawGPUPrimitives(rp, (Uint32)r->texParticleRanges[ri].count, 1,
+                                  (Uint32)r->texParticleRanges[ri].start, 0);
         }
     }
 

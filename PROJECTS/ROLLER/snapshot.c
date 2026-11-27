@@ -349,6 +349,7 @@ void SnapshotApplyGpuLook(void)
     g_fSkyGradient = 0.0f;
     g_fSunShade = 0.0f;
     g_fCarShadows = 0.0f;
+    g_bModernFire = false;
     g_fCarShine = 0.0f;
     g_fHUDScale = 1.0f;
     g_fHUDMapScale = 1.0f;

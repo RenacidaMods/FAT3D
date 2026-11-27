@@ -289,6 +289,12 @@ void game_render_set_particle_depth(GameRenderer *renderer, float ndcZ);
 // Per-vertex variant: ndcZ[4] maps to quad vertices v0..v3.  Consumed after one call.
 // Use for elongated trails (type 1) where head and tail are at different depths.
 void game_render_set_particle_depth_pervertex(GameRenderer *renderer, const float ndcZ[4]);
+// FAT3D: marks the next game_render_quad_screen call as a smoke or fire puff
+// (seed 0..1 keeps each puff's look steady from frame to frame), so the
+// "Modern smoke and fire" setting can draw it procedurally. Consumed after one call.
+void game_render_set_particle_seed(GameRenderer *renderer, float seed);
+// FAT3D: "Modern smoke and fire" setting.
+void game_render_set_modern_fire(GameRenderer *renderer, bool on);
 
 // Draw — world-space quad (GPU-ready interface)
 // verts must point to exactly 4 GameRenderVertex entries.
