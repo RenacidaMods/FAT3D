@@ -50,6 +50,7 @@ extern float g_fCarShine;         /* GPU car shine (environment reflection) stre
 extern float g_fCarShineGlint;    /* car shine sun glint, 0.0-4.0; 2.0 = default */
 extern float g_fCarShadows;       /* real car shadows: darkness 0.0-1.0, 0.0 = classic flat shadows; 0.6 = default */
 extern float g_fSunShade;         /* sun shading: 0.0 = off, up to 1.0; 0.6 = default */
+extern bool  g_bModernMenuFont;  /* "Modern menu font": Martian Mono in the GPU menus */
 extern bool  g_bModernFire;      /* "Modern smoke and fire": procedural puffs with soft edges (GPU, needs AA off) */
 extern float g_fSkyGradient;      /* sky: 0.0 = original flat colour, 1.0 = default gradient, up to 2.0 */
 extern float g_fCarShineBevel;    /* car shine: rounded strip along panel edges, 0.0-1.0; 0.5 = default */

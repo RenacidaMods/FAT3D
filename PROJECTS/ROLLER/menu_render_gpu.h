@@ -12,6 +12,11 @@ typedef struct {
     SDL_GPUTexture *texture;
     int width;
     int height;
+    /* FAT3D: the glyph's ink box (first and last non-transparent column and
+     * row), so the modern menu font can sit exactly where each 1995 letter did.
+     * inkR < inkL means the block is empty. */
+    short inkL, inkT, inkR, inkB;
+    bool outlined;   /* FAT3D: has a dark outline (the big menu font) */
 } MenuTexture;
 
 // Lifecycle

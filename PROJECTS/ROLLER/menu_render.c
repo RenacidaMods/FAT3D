@@ -3,6 +3,7 @@
 #include "menu_render_software.h"
 #include "3d.h"
 #include "roller.h"   /* g_bHDTextures */
+#include "snapshot.h" /* FAT3D: GPU menu snapshots */
 #include "sound.h"
 #include "phone_ui.h"
 #include "touch_ui.h"
@@ -85,7 +86,8 @@ MenuRenderer *menu_render_create(SDL_GPUDevice *device, SDL_Window *window) {
     r->window = window;
     r->sw = menu_render_sw_create(device, window);
 #if !defined(IS_WASM)
-    if (device && window) {
+    /* FAT3D: GPU menu snapshots have a device but no window. */
+    if (device && (window || SnapshotGpuActive())) {
         r->gpu = menu_render_gpu_create(device, window);
     }
 #endif

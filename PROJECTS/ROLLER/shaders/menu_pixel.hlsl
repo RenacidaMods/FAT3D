@@ -36,6 +36,12 @@ float4 main(PixelInput input) : SV_Target
         if (color.a < 0.5)
             discard;
     }
+    else if (transparentColorR < -1.5)
+    {
+        // FAT3D: soft edges (modern menu font): keep the texture's alpha.
+        if (color.a < 0.004)
+            discard;
+    }
     else
     {
         color.a = 1.0;

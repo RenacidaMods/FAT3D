@@ -30,6 +30,7 @@ typedef struct
   int iGpuHeight;
   int bGpuStockLook;       // 1 = ROLLER's own GPU look (FAT3D extras off)
   int bGpuNoPack;          // 1 = the player's look without HD textures
+  int bGpuOldFont;         // 1 = the player's look with the 1995 menu font
   int iGpuLastFrame;       // last replay frame read back, so none is written twice
 } tSnapshotConfig;
 
@@ -102,6 +103,12 @@ int SnapshotGpuWantsFrame(int *piWidth, int *piHeight);
 // Called after every GPU frame; pbyRgba is the read-back frame or NULL. Writes
 // the PNG and stops the run once every requested frame is done.
 void SnapshotGpuFrameDone(const uint8 *pbyRgba, int iWidth, int iHeight);
+// GPU menu snapshots (a --snapshot-scene with --snapshot-gpu): the size to draw
+// at (left alone without a GPU snapshot), whether the next menu frame is one to
+// keep, and the per-frame hand-over (pbyRgba NULL when not read back).
+void SnapshotGpuMenuSize(int *piWidth, int *piHeight);
+int SnapshotGpuMenuWantsFrame(void);
+void SnapshotGpuMenuFrameDone(const uint8 *pbyRgba, int iWidth, int iHeight);
 
 //-------------------------------------------------------------------------------------------------
 #endif

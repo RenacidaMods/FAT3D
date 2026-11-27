@@ -29,6 +29,7 @@ All the lighting and effects below are **GPU renderer only**. The original softw
 | Car shine | Car shine, Shine glint, Shine smoothing, Shine bevel, Shine darkness (`CarShine...`) | 100%, 400%, 100%, 25%, 55% |
 | Cars darken in tunnels | always on with the GPU renderer | |
 | Modern smoke and fire | Modern smoke and fire (`ModernSmokeFire`), needs anti-aliasing off | On |
+| Modern menu font | Modern menu font (`ModernMenuFont`) | On |
 | HUD scale and map scale | HUD scale (`HUDScale`), Map scale (`HUDMapScale`) | 100% |
 | Instant keyboard steering | Instant keyboard steering (`InstantKeyboardSteering`) | Off |
 | Responsive engine sound | Responsive engine sound (`ResponsiveEngineSound`) | On |
@@ -86,6 +87,7 @@ All of these share **one sun** (`scene_render_gpu_sun_direction()`: towards (0.6
 ## HUD and menus
 
 - **HUD scale:** each HUD piece shrinks towards its own corner or edge (40 to 100%). Zoom messages (FINAL LAP, PIT WORK, laps to go) and the pause menus draw on their own unscaled layer, and the track map is drawn as one piece with its own scale towards the bottom-left, so nothing jumps around.
+- **Modern menu font:** the menus' 1995 bitmap letters are replaced by sharp, smooth-edged [Martian Mono](https://github.com/evilmartians/mono) (SIL Open Font License 1.1; licence in `tools/fonts/martianmono/OFL.txt`), drawn at the screen's own resolution. Nothing moves: the plain menu font (lists, names, tables) puts each new letter on the old one's baseline, capital height and spacing, centred on the old letter's ink and squeezed only if wider than its block, so every line keeps its length and alignment. The big outlined font (headings and options) is proportional, so its lines are laid out whole: evenly spaced letters in a wider, bolder Martian Mono with a black outline, aligned like the original line and squeezed only if longer. Only letters, digits and plain punctuation change; accented letters and the symbols some codes hold keep their 1995 glyphs, and zero uses the letter O (the original zero is plain; Martian Mono's has a dot). The letters are baked into an atlas inside the program by `tools/make_menu_font.py` (three sets: narrow core, wide core, wide outline; white with soft alpha, tinted with the text colour by a soft-edge mode of the menu shader). GPU menus only: the software renderer, and screens drawn as one 640x400 picture (race results, championship tables), keep the old letters for now.
 - **Winner screen** is drawn by the GPU menu renderer (HD car, shine, HD background) instead of the 640x400 software screen.
 - Alt, Ctrl or Shift on their own no longer skip the intro or winner screen (Alt+Print Screen used to).
 
@@ -117,6 +119,7 @@ All of these share **one sun** (`scene_render_gpu_sun_direction()`: towards (0.6
 - `src\tools\hd_texture_sheet.py`: dump, stitch, upscale with Upscayl, cut back.
 - The "Dump Textures as PNG" option.
 - **GPU snapshots:** `--snapshot REPLAY.GSS --frames N,M --out DIR --snapshot-gpu vulkan|direct3d12 --snapshot-size 3840x2160 --snapshot-look ini|nopack|stock` renders replay frames through the GPU renderer with no window and saves them as PNGs, without the HUD. `ini` uses the player's ROLLER.INI look; `nopack` the same without HD textures (what a player sees before making a pack); `stock` is ROLLER's own GPU renderer, with HD textures, ambient occlusion, sky gradient, sun shading, real car shadows, car shine and tunnel darkening off (the player's texture filter and anti-aliasing stay, so a pair differs only by FAT3D's changes). For before-and-after screenshots, and for checking the GPU look headlessly. Settings are never saved. Editor and parity readbacks still skip the FAT3D look, so their outputs never change.
+- **GPU menu snapshots:** the same `--snapshot-gpu` options work with menu scenes (`--snapshot-scene menu-main|menu-select-car|menu-select-track|menu-select-type|menu-select-players|menu-configure`): the GPU menu renderer draws into an offscreen texture of the snapshot size, with no fades, and the frames asked for are read back as PNGs. Screens that draw one 640x400 picture instead (race results, championship tables) don't go through it, so they give no picture. `--snapshot-look oldfont` is the player's look with the 1995 menu font, for before-and-after pictures; `stock` also switches the modern menu font off.
 
 ---
 

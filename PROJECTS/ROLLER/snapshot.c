@@ -318,8 +318,10 @@ int SnapshotParseGpuLook(const char *szLook)
   if (!szLook) return 1;
   g_SnapshotConfig.bGpuStockLook = 0;
   g_SnapshotConfig.bGpuNoPack = 0;
+  g_SnapshotConfig.bGpuOldFont = 0;
   if (strcmp(szLook, "stock") == 0) g_SnapshotConfig.bGpuStockLook = 1;
   else if (strcmp(szLook, "nopack") == 0) g_SnapshotConfig.bGpuNoPack = 1;
+  else if (strcmp(szLook, "oldfont") == 0) g_SnapshotConfig.bGpuOldFont = 1;
   else if (strcmp(szLook, "ini") != 0) return 1;
   return 0;
 }
@@ -340,6 +342,8 @@ void SnapshotApplyGpuLook(void)
   names_on = 0;
   if (g_SnapshotConfig.bGpuNoPack)
     g_bHDTextures = false;    // what a player sees before making a texture pack
+  if (g_SnapshotConfig.bGpuOldFont)
+    g_bModernMenuFont = false; // the 1995 menu font, for before/after pictures
   if (g_SnapshotConfig.bGpuStockLook) {
     // ROLLER's own GPU renderer: everything FAT3D adds switched off. The
     // player's other settings (texture filter, anti-aliasing) stay, so both
@@ -350,10 +354,65 @@ void SnapshotApplyGpuLook(void)
     g_fSunShade = 0.0f;
     g_fCarShadows = 0.0f;
     g_bModernFire = false;
+    g_bModernMenuFont = false;
     g_fCarShine = 0.0f;
     g_fHUDScale = 1.0f;
     g_fHUDMapScale = 1.0f;
   }
+}
+
+//-------------------------------------------------------------------------------------------------
+
+// FAT3D: GPU menu snapshots (scene snapshots with --snapshot-gpu). The menu
+// renderer draws into an offscreen texture of the snapshot size and calls
+// these once a frame; frames are counted like software scene snapshots.
+
+void SnapshotGpuMenuSize(int *piWidth, int *piHeight)
+{
+  if (!SnapshotGpuActive()) return;
+  *piWidth = g_SnapshotConfig.iGpuWidth;
+  *piHeight = g_SnapshotConfig.iGpuHeight;
+}
+
+static int SnapshotSceneFrameWanted(int iKey)
+{
+  for (int i = 0; i < g_SnapshotConfig.iNumFrames; ++i)
+    if (g_SnapshotConfig.iFramesAy[i] == iKey)
+      return 1;
+  return 0;
+}
+
+int SnapshotGpuMenuWantsFrame(void)
+{
+  if (!SnapshotGpuActive() || g_SnapshotConfig.eKind != SNAPSHOT_KIND_SCENE) return 0;
+  return SnapshotSceneFrameWanted(g_SnapshotConfig.iPresentFrame + 1);
+}
+
+void SnapshotGpuMenuFrameDone(const uint8 *pbyRgba, int iWidth, int iHeight)
+{
+  if (!SnapshotGpuActive() || g_SnapshotConfig.eKind != SNAPSHOT_KIND_SCENE) return;
+  int iKey = ++g_SnapshotConfig.iPresentFrame;
+  if (SnapshotSceneFrameWanted(iKey)) {
+    g_SnapshotConfig.iCapturedCount++;
+    char szPath[512];
+    SnapshotBuildPath(szPath, sizeof(szPath), iKey);
+    SDL_CreateDirectory(g_SnapshotConfig.szOutDir);
+    if (!pbyRgba) {
+      fprintf(stderr, "snapshot: GPU menu readback failed for frame %d\n", iKey);
+    } else if (RollerWriteRgbaPng(szPath, pbyRgba, iWidth, iHeight) != 0) {
+      fprintf(stderr, "snapshot: PNG write failed for '%s'\n", szPath);
+    } else {
+      fprintf(stdout, "snapshot: wrote '%s' (menu frame %d, %dx%d, GPU)\n", szPath, iKey, iWidth, iHeight);
+      fflush(stdout);
+    }
+  }
+  if (g_SnapshotConfig.iCapturedCount >= g_SnapshotConfig.iNumFrames ||
+      g_SnapshotConfig.iPresentFrame >= g_SnapshotConfig.iMaxFrame) {
+    quit_game = 1;
+    racing = 0;
+  }
+  if (!SnapshotShouldStop())
+    SnapshotAdvanceTick();   // as the software menu frame does
 }
 
 //-------------------------------------------------------------------------------------------------

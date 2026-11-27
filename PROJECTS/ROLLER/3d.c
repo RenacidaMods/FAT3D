@@ -3090,7 +3090,7 @@ int main(int argc, const char **argv, const char **envp)
       consumed = 2;
     } else if (strcmp(argv[i], "--snapshot-look") == 0) {
       if (i + 1 >= argc || SnapshotParseGpuLook(argv[i + 1]) != 0) {
-        cli_fprintf(stderr, "ERROR: '--snapshot-look' expects ini, nopack or stock\n");
+        cli_fprintf(stderr, "ERROR: '--snapshot-look' expects ini, nopack, oldfont or stock\n");
         return 1;
       }
       consumed = 2;
@@ -3258,8 +3258,9 @@ int main(int argc, const char **argv, const char **envp)
       cli_fprintf(stderr, "ERROR: snapshot mode requires '--out DIR'\n");
       return 1;
     }
-    if (SnapshotGpuActive() && g_SnapshotConfig.eKind != SNAPSHOT_KIND_REPLAY) {
-      cli_fprintf(stderr, "ERROR: '--snapshot-gpu' works with '--snapshot' replays only\n");
+    if (SnapshotGpuActive() && g_SnapshotConfig.eKind != SNAPSHOT_KIND_REPLAY &&
+        g_SnapshotConfig.eKind != SNAPSHOT_KIND_SCENE) {
+      cli_fprintf(stderr, "ERROR: '--snapshot-gpu' works with '--snapshot' replays and menu scenes only\n");
       return 1;
     }
     iCrashHandlerEnabled = 0;

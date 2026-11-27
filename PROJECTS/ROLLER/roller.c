@@ -185,6 +185,7 @@ float g_fSkyGradient      = 1.0f;
 float g_fSunShade         = 0.6f;
 float g_fCarShadows       = 0.6f;
 bool  g_bModernFire       = true;
+bool  g_bModernMenuFont   = true;
 bool  g_bRenderNative     = false;
 bool  g_pendingClickQuery = false;
 float g_clickQueryNX      = 0.0f;
@@ -287,8 +288,12 @@ MenuRenderer *GetMenuRenderer(void) { return s_pMenuRenderer; }
 
 void SnapshotEnsureMenuRenderer(void)
 {
-  if (!s_pMenuRenderer)
-    s_pMenuRenderer = menu_render_create(NULL, NULL);
+  if (!s_pMenuRenderer) {
+    /* FAT3D: GPU menu snapshots: the GPU menu renderer, drawing offscreen. */
+    s_pMenuRenderer = menu_render_create(SnapshotGpuActive() ? s_pGPUDevice : NULL, NULL);
+    if (SnapshotGpuActive())
+      menu_render_set_mode(s_pMenuRenderer, MENU_RENDER_GPU);
+  }
 }
 
 static DebugOverlay *s_pDebugOverlay = NULL;
