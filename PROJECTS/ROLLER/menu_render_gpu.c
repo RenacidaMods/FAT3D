@@ -2308,8 +2308,8 @@ void menu_render_gpu_free_small_cars(MenuRendererGPU *r)
 
 /* FAT3D: a small 3D car filling the 1995 small car picture's box (x, y, w, h
  * in 640x400 menu pixels), at the picture's angle: from the car's side, nose
- * to the right, a little from above and from the front. */
-#define SMALL_CAR_AZIMUTH  (-1.35f)  /* radians round the car from behind */
+ * to the right, a little from above (exactly side on). */
+#define SMALL_CAR_AZIMUTH  (-1.5707963f)  /* radians round the car from behind: exactly side on */
 #define SMALL_CAR_ELEVATION 0.30f    /* radians above level */
 #define SMALL_CAR_FOV       0.20f    /* vertical field of view: nearly flat, like the pictures */
 #define SMALL_CAR_FILL      1.00f    /* car length across the box's width */

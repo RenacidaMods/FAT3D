@@ -93,6 +93,7 @@ def render_title(f, text):
 
 
 SKULL_W, SKULL_H = 144, 120   # the skull's three layers, the 1995 icon's shape (about 6:5)
+SKULL_WIDEN = 1.25             # the skull 25% wider than drawn, nearer the 1995 icon's square head
 
 
 def render_skull():
@@ -109,6 +110,8 @@ def render_skull():
     f = W / 360.0
     def s(*v):
         return [round(a * f) for a in v]
+    def sk(*v):                               # the skull itself, drawn wider (like the 1995 icon's)
+        return [round((180 + (a - 180) * SKULL_WIDEN if i % 2 == 0 else a) * f) for i, a in enumerate(v)]
     def layer():
         im = Image.new("L", (W, H), 0)
         return im, ImageDraw.Draw(im)
@@ -116,33 +119,33 @@ def render_skull():
         return Image.composite(Image.new("L", (W, H), 0), a, b)
 
     skull, d = layer()
-    d.ellipse(s(100, 8, 260, 150), fill=255)                    # the dome
-    d.polygon(s(104, 92, 256, 92, 262, 142, 246, 170, 222, 186,
+    d.ellipse(sk(100, 8, 260, 150), fill=255)                    # the dome
+    d.polygon(sk(104, 92, 256, 92, 262, 142, 246, 170, 222, 186,
                 138, 186, 114, 170, 98, 142), fill=255)         # cheekbones
-    d.polygon(s(136, 180, 224, 180, 220, 204, 140, 204), fill=255)   # upper teeth
-    d.polygon(s(140, 210, 220, 210, 214, 232, 196, 242, 164, 242, 146, 232), fill=255)   # jaw
+    d.polygon(sk(136, 180, 224, 180, 220, 204, 140, 204), fill=255)   # upper teeth
+    d.polygon(sk(140, 210, 220, 210, 214, 232, 196, 242, 164, 242, 146, 232), fill=255)   # jaw
     temples, t = layer()
-    t.ellipse(s(74, 120, 112, 176), fill=255)                   # hollow temples
-    t.ellipse(s(248, 120, 286, 176), fill=255)
+    t.ellipse(sk(74, 120, 112, 176), fill=255)                   # hollow temples
+    t.ellipse(sk(248, 120, 286, 176), fill=255)
     skull = minus(skull, temples)
 
     holes, h = layer()
-    h.polygon(s(116, 96, 170, 110, 172, 132, 160, 150, 132, 150, 118, 136), fill=255)   # sockets, brow angled in
-    h.polygon(s(244, 96, 190, 110, 188, 132, 200, 150, 228, 150, 242, 136), fill=255)
-    h.polygon(s(180, 142, 170, 172, 177, 178, 180, 175, 183, 178, 190, 172), fill=255)  # nose
-    h.rectangle(s(136, 204, 224, 210), fill=255)                # between the rows of teeth
+    h.polygon(sk(116, 96, 170, 110, 172, 132, 160, 150, 132, 150, 118, 136), fill=255)   # sockets, brow angled in
+    h.polygon(sk(244, 96, 190, 110, 188, 132, 200, 150, 228, 150, 242, 136), fill=255)
+    h.polygon(sk(180, 142, 170, 172, 177, 178, 180, 175, 183, 178, 190, 172), fill=255)  # nose
+    h.rectangle(sk(136, 204, 224, 210), fill=255)                # between the rows of teeth
     for x in (152, 166, 180, 194, 208):                         # between the teeth
-        h.rectangle(s(x - 2, 184, x + 2, 204), fill=255)
-        h.rectangle(s(x - 2, 210, x + 2, 228), fill=255)
+        h.rectangle(sk(x - 2, 184, x + 2, 204), fill=255)
+        h.rectangle(sk(x - 2, 210, x + 2, 228), fill=255)
     face = minus(skull, holes)
 
     # Shading: down the right side and under the brow and cheekbones.
     shade, sh = layer()
-    sh.ellipse(s(196, 20, 300, 190), fill=255)
-    sh.polygon(s(106, 150, 254, 150, 246, 172, 222, 188, 138, 188, 114, 172), fill=255)
-    sh.polygon(s(140, 220, 220, 220, 214, 232, 196, 242, 164, 242, 146, 232), fill=255)
+    sh.ellipse(sk(196, 20, 300, 190), fill=255)
+    sh.polygon(sk(106, 150, 254, 150, 246, 172, 222, 188, 138, 188, 114, 172), fill=255)
+    sh.polygon(sk(140, 220, 220, 220, 214, 232, 196, 242, 164, 242, 146, 232), fill=255)
     lit, li = layer()
-    li.ellipse(s(118, 18, 236, 92), fill=255)                   # the lit top of the dome stays light
+    li.ellipse(sk(118, 18, 236, 92), fill=255)                   # the lit top of the dome stays light
     shade = minus(shade, lit)
     shade = Image.composite(shade, Image.new("L", (W, H), 0), face)
     shade = shade.filter(ImageFilter.GaussianBlur(6 * f))
