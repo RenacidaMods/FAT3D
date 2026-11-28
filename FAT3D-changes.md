@@ -6,7 +6,7 @@ The aim: Fatal Racing as it might have looked with full 3D-card rendering of the
 
 Source: branch `renacida-mods` of https://github.com/RenacidaMods/FAT3D. One commit per change; most are behind a setting. Nothing here needs or ships game files: players use their own copy of Fatal Racing.
 
-Last updated: 27/11/2026.
+Last updated: 28/11/2026.
 
 ---
 
@@ -18,12 +18,12 @@ All the lighting and effects below are **GPU renderer only**. The original softw
 
 | Change | Setting (INI key) | Default |
 | --- | --- | --- |
-| HD texture packs | HD Textures (next race) (`HDTextures`) | Off |
+| HD texture packs | HD Textures (next race) (`HDTextures`) | On (from 0.1) |
 | Texture dump for upscaling | Dump Textures as PNG | Off |
 | Render scale 4x, 5x and Screen | Render scale (`RenderScale`) | 1x |
 | Ambient occlusion | Ambient occlusion (`AmbientOcclusion`, `AORadius`, `AOStrength`) | Off, radius 400, strength 100% |
 | Sky gradient (with HD clouds only) | Sky gradient (`SkyGradient`) | 100% (0% = original flat sky) |
-| Soft HD clouds | part of the HD texture pack | |
+| Soft HD clouds | in the download (`hd_textures\gentex`, CC0 clouds), with HD Textures | |
 | Sun shading | Sun shading (`SunShading`) | 60% |
 | Real car shadows | Car shadows (`CarShadows`) | 60% darkness (0% = classic flat shadows) |
 | Car shine | Car shine, Shine glint, Shine smoothing, Shine bevel, Shine darkness (`CarShine...`) | 100%, 400%, 100%, 25%, 55% |
@@ -39,6 +39,8 @@ All the lighting and effects below are **GPU renderer only**. The original softw
 ---
 
 ## HD textures
+
+**From 0.1:** HD Textures is on by default (tiles a player has no pack for keep the 1995 art), and the download carries five free cloud tiles in `hd_textures\gentex` (008 to 012): "Clouds with Transparency" by WickedInsignia (OpenGameArt, CC0), recoloured to sunlit white by `tools/make_cc0_clouds.py`; the source keeps them in `fat3d-release/hd_textures`. They aren't the game's art, so they can ship. `tools/package_fat3d.py` builds a release and packs the zip (the program as `FAT3D-HD.exe`, so it can't overwrite the original game's own FAT3D.EXE).
 
 **What it does:** replaces the 1995 textures (64x64 tiles) with HD versions (256x256, 4x) from a texture pack, for track surfaces, walls, buildings, signs, cars, generic textures (clouds, smoke) and the menu and winner-screen pictures.
 
