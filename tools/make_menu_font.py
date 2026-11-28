@@ -11,6 +11,10 @@ Three sets share one atlas:
   2  wide outline  set 1 grown by OUTLINE pixels, drawn black under it
   3  bold narrow   for the big condensed fonts (font4, font5: championship
                    over, race round-up), laid out a line at a time
+  4  pictures      the results titles as whole words in Oswald ('0' to '4'),
+                   and the results skull in three layers drawn one on another:
+                   's' outline, 'b' crossbones, 'S' skull, 'h' its shading (tinted with
+                   the 1995 icon's own colours)
 
 Usage: python tools/make_menu_font.py   (run from src; needs Pillow)
 Martian Mono is under the SIL Open Font License 1.1: tools/fonts/martianmono/OFL.txt
@@ -88,6 +92,87 @@ def render_title(f, text):
     return ink, (0, -ink.height, ink.width, 0)
 
 
+SKULL_W, SKULL_H = 144, 120   # the skull's three layers, the 1995 icon's shape (about 6:5)
+
+
+def render_skull():
+    """The results skull and crossbones, drawn from shapes (no font, no
+    download), in four layers with the same box that the game stacks in the
+    1995 icon's place: 's' a dark outline round everything, 'b' the crossed
+    bones, 'S' the skull (eye sockets, nose and the gaps between the teeth cut
+    out, so the outline shows through) and 'h' its shading. Drawn like a real
+    skull rather than a cartoon: a domed head narrowing at the temples, wide
+    cheekbones, a narrow jaw, angled sockets under a heavy brow, a pointed nose
+    cavity, two rows of teeth and long bones with knuckled ends."""
+    k = 5                                     # drawn 5x larger, then scaled down smooth
+    W, H = SKULL_W * k, SKULL_H * k
+    f = W / 360.0
+    def s(*v):
+        return [round(a * f) for a in v]
+    def layer():
+        im = Image.new("L", (W, H), 0)
+        return im, ImageDraw.Draw(im)
+    def minus(a, b):
+        return Image.composite(Image.new("L", (W, H), 0), a, b)
+
+    skull, d = layer()
+    d.ellipse(s(100, 8, 260, 150), fill=255)                    # the dome
+    d.polygon(s(104, 92, 256, 92, 262, 142, 246, 170, 222, 186,
+                138, 186, 114, 170, 98, 142), fill=255)         # cheekbones
+    d.polygon(s(136, 180, 224, 180, 220, 204, 140, 204), fill=255)   # upper teeth
+    d.polygon(s(140, 210, 220, 210, 214, 232, 196, 242, 164, 242, 146, 232), fill=255)   # jaw
+    temples, t = layer()
+    t.ellipse(s(74, 120, 112, 176), fill=255)                   # hollow temples
+    t.ellipse(s(248, 120, 286, 176), fill=255)
+    skull = minus(skull, temples)
+
+    holes, h = layer()
+    h.polygon(s(116, 96, 170, 110, 172, 132, 160, 150, 132, 150, 118, 136), fill=255)   # sockets, brow angled in
+    h.polygon(s(244, 96, 190, 110, 188, 132, 200, 150, 228, 150, 242, 136), fill=255)
+    h.polygon(s(180, 142, 170, 172, 177, 178, 180, 175, 183, 178, 190, 172), fill=255)  # nose
+    h.rectangle(s(136, 204, 224, 210), fill=255)                # between the rows of teeth
+    for x in (152, 166, 180, 194, 208):                         # between the teeth
+        h.rectangle(s(x - 2, 184, x + 2, 204), fill=255)
+        h.rectangle(s(x - 2, 210, x + 2, 228), fill=255)
+    face = minus(skull, holes)
+
+    # Shading: down the right side and under the brow and cheekbones.
+    shade, sh = layer()
+    sh.ellipse(s(196, 20, 300, 190), fill=255)
+    sh.polygon(s(106, 150, 254, 150, 246, 172, 222, 188, 138, 188, 114, 172), fill=255)
+    sh.polygon(s(140, 220, 220, 220, 214, 232, 196, 242, 164, 242, 146, 232), fill=255)
+    lit, li = layer()
+    li.ellipse(s(118, 18, 236, 92), fill=255)                   # the lit top of the dome stays light
+    shade = minus(shade, lit)
+    shade = Image.composite(shade, Image.new("L", (W, H), 0), face)
+    shade = shade.filter(ImageFilter.GaussianBlur(6 * f))
+    shade = Image.composite(shade, Image.new("L", (W, H), 0), face)
+
+    bones, b = layer()
+    for (x0, y0, x1, y1) in ((58, 176, 302, 268), (302, 176, 58, 268)):
+        b.line(s(x0, y0, x1, y1), fill=255, width=round(18 * f))
+        for (cx, cy, dx, dy) in ((x0, y0, x1 - x0, y1 - y0), (x1, y1, x0 - x1, y0 - y1)):
+            ln = (dx * dx + dy * dy) ** 0.5
+            ux, uy = dx / ln, dy / ln
+            px, py = -uy, ux
+            for sgn in (1, -1):                                 # two knuckles at each end
+                ex, ey = cx + px * 11 * sgn - ux * 2, cy + py * 11 * sgn - uy * 2
+                b.ellipse(s(ex - 13, ey - 13, ex + 13, ey + 13), fill=255)
+    gap = skull.filter(ImageFilter.MaxFilter(2 * round(7 * f) + 1))
+    bones = minus(bones, gap)                                   # a dark gap round the skull
+
+    both = Image.new("L", (W, H), 0)
+    both.paste(255, mask=skull)
+    both.paste(255, mask=bones)
+    outline = both.filter(ImageFilter.MaxFilter(2 * round(9 * f) + 1))
+
+    out = {}
+    for code, im in (("s", outline), ("b", bones), ("S", face), ("h", shade)):
+        im = im.resize((SKULL_W, SKULL_H), Image.LANCZOS)
+        out[code] = (im, (0, -SKULL_H, SKULL_W, 0))
+    return out
+
+
 def render(f, ch, grow=0):
     """Letter image cropped to its ink, plus the ink box in pen/baseline coords."""
     W = H = CAP * 3
@@ -114,8 +199,12 @@ def main():
     items = [(var, f, grow, ch) for var, f, grow in sets for ch in CHARS]
     title_font = ImageFont.truetype(TITLE_TTF, 100)
     items += [(4, title_font, 0, str(i)) for i in range(len(TITLES))]
+    skull = render_skull()
+    items += [(4, None, 0, code) for code in ("s", "b", "S", "h")]
     for var, f, grow, ch in items:
-        if var == 4:
+        if var == 4 and ch in skull:
+            ink, box = skull[ch]
+        elif var == 4:
             ink, box = render_title(f, TITLES[int(ch)])
         elif var == 0 and ch == "I":
             ink, box = render_bar_i(f)

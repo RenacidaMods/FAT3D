@@ -708,6 +708,21 @@ static int iRaceResultSavedScreenSize = 0;
 static eFunc3ScreenPhase eRaceResultPhase = eFUNC3_SCREEN_PHASE_INACTIVE;
 
 //00056570
+/* FAT3D: a small car picture (smallcar.bm, front_vga[0]), or that car's 3D
+ * model and the modern skull on the GPU picture screens (picture_text.h). */
+static void display_small_car(int iRow, int iDesign, int iX, int iY)
+{
+  int iBlock = smallcars[iRow][iDesign];
+  if (!picture_text_car(front_vga[0], iBlock, iDesign, iX, iY))
+    display_block(scrbuf, front_vga[0], iBlock, iX, iY, 0);
+}
+
+static void display_skull(int iX, int iY)
+{
+  if (!picture_text_skull(front_vga[0], iX, iY))
+    display_block(scrbuf, front_vga[0], 9, iX, iY, 0);
+}
+
 void RaceResultEnter(void)
 {
   uint8 *pbyScreenBuffer; // edi
@@ -810,21 +825,21 @@ void RaceResultEnter(void)
       if (iCarDesign >= 8) {
         front_text(front_vga[3], "CHEAT", font2_ascii, font2_offsets, 165, iTextBaseY, 0x8Fu, 0);
       } else if ((textures_off & TEX_OFF_ADVANCED_CARS) != 0) {
-        display_block(scrbuf, front_vga[0], smallcars[1][iCarDesign], 165, iCarY, 0);
+        display_small_car(1, iCarDesign, 165, iCarY);
       } else {
-        display_block(scrbuf, front_vga[0], smallcars[0][iCarDesign], 165, iCarY, 0);
+        display_small_car(0, iCarDesign, 165, iCarY);
       }
 
       // Display kill count: either as number (>3) or individual icons (<=3)
       if (result_kills[iDriverIndex] > 3) {
-        display_block(scrbuf, front_vga[0], 9, 356, iTextY, 0);
+        display_skull(356, iTextY);
         sprintf(buffer, "%i", result_kills[iDriverIndex]);
         front_text(front_vga[3], buffer, font2_ascii, font2_offsets, 376, iTextBaseY, 0x8Fu, 0);
       } else {
         iKillIconX = 356;
         for (iKillIcon = 0; iKillIcon < result_kills[iDriverIndex]; iKillIconX += 18) {
           ++iKillIcon;
-          display_block(scrbuf, front_vga[0], 9, iKillIconX, iTextY, 0);
+          display_skull(iKillIconX, iTextY);
         }
       }
 
@@ -1124,9 +1139,9 @@ void TimeTrialsEnter(int iDriverIdx)
   if (iCarDesign >= 8) {
     front_text(front_vga[2], "CHEAT", font2_ascii, font2_offsets, 165, 49, 0x8Fu, 0);
   } else if ((textures_off & TEX_OFF_ADVANCED_CARS) != 0) {
-    display_block(scrbuf, front_vga[0], smallcars[1][iCarDesign], 165, 46, 0);
+    display_small_car(1, iCarDesign, 165, 46);
   } else {
-    display_block(scrbuf, front_vga[0], smallcars[0][iCarDesign], 165, 46, 0);
+    display_small_car(0, iCarDesign, 165, 46);
   }
 
   // Format and display driver's best time in MM:SS:CS format
@@ -1224,7 +1239,7 @@ void TimeTrialsEnter(int iDriverIdx)
       if ((iRecordCar & 0xFu) >= 8)
         front_text(front_vga[2], "CHEAT", font2_ascii, font2_offsets, 165, iRecordTextY, 0x8Fu, 0);
       else
-        display_block(scrbuf, front_vga[0], smallcars[(iRecordCar & 0x10) != 0][iRecordCar & 0xF], 165, iRecordTextY - 3, 0);
+        display_small_car((iRecordCar & 0x10) != 0, iRecordCar & 0xF, 165, iRecordTextY - 3);
       dRecordTime = TrackRecordLap(TrackLoad) * 100.0;
       //_CHP();
       iRecordCentiseconds = (int)dRecordTime;
@@ -1265,9 +1280,9 @@ void TimeTrialsEnter(int iDriverIdx)
     if (iFastestCarDesign >= 8) {
       front_text(front_vga[2], "CHEAT", font2_ascii, font2_offsets, 165, iFastestTextY, 0x8Fu, 0);
     } else if ((textures_off & TEX_OFF_ADVANCED_CARS) != 0) {
-      display_block(scrbuf, front_vga[0], smallcars[1][iFastestCarDesign], 165, iFastestTextY - 3, 0);
+      display_small_car(1, iFastestCarDesign, 165, iFastestTextY - 3);
     } else {
-      display_block(scrbuf, front_vga[0], smallcars[0][iFastestCarDesign], 165, iFastestTextY - 3, 0);
+      display_small_car(0, iFastestCarDesign, 165, iFastestTextY - 3);
     }
     dFastestTime = BestTime * 100.0;
     //_CHP();
@@ -1583,11 +1598,11 @@ void ChampionshipStandingsEnter(void)
       if (iCarDesign >= 8) {
         front_text(front_vga[2], "CHEAT", font2_ascii, font2_offsets, 165, iTextBaseY, 0x8Fu, 0);
       } else if ((textures_off & TEX_OFF_ADVANCED_CARS) != 0) {
-        display_block(scrbuf, front_vga[0], smallcars[1][iCarDesign], 165, iCarY, 0);
+        display_small_car(1, iCarDesign, 165, iCarY);
       } else {
-        display_block(scrbuf, front_vga[0], smallcars[0][iCarDesign], 165, iCarY, 0);
+        display_small_car(0, iCarDesign, 165, iCarY);
       }
-      display_block(scrbuf, front_vga[0], 9, 356, iIconY, 0);// Display total kills icon and count
+      display_skull(356, iIconY);// Display total kills icon and count
       sprintf(buffer, "%i", total_kills[iCurrentDriver]);
       front_text(front_vga[2], buffer, font2_ascii, font2_offsets, 376, iTextBaseY, 0x8Fu, 0);
       display_block(scrbuf, front_vga[0], 11, 475, iCarY, 0);// Display total wins icon and count
@@ -1841,13 +1856,13 @@ void TeamStandingsEnter(void)
     iCarY = iDisplayY - 3;
     if ( (textures_off & TEX_OFF_ADVANCED_CARS) != 0 )
     {
-      display_block(scrbuf, front_vga[0], smallcars[1][iTeamDisplayIdx], 340, iCarY, 0);
-      display_block(scrbuf, front_vga[0], smallcars[1][iTeamDisplayIdx], 100, iCarY, 0);
+      display_small_car(1, iTeamDisplayIdx, 340, iCarY);
+      display_small_car(1, iTeamDisplayIdx, 100, iCarY);
     }
     else
     {
-      display_block(scrbuf, front_vga[0], smallcars[0][iTeamDisplayIdx], 340, iCarY, 0);
-      display_block(scrbuf, front_vga[0], smallcars[0][iTeamDisplayIdx], 100, iCarY, 0);
+      display_small_car(0, iTeamDisplayIdx, 340, iCarY);
+      display_small_car(0, iTeamDisplayIdx, 100, iCarY);
     }
 
     // display wins icon and count
@@ -1865,7 +1880,7 @@ void TeamStandingsEnter(void)
     front_text(front_vga[2], buffer, font2_ascii, font2_offsets, 560, iDisplayY, 0x8Fu, 0);
 
     // display kills icon and count (line 2)
-    display_block(scrbuf, front_vga[0], 9, 428, iDisplayY + 18, 0);
+    display_skull(428, iDisplayY + 18);
     sprintf(buffer, (uint8 *)"%i", team_kills[iTeamDisplayIdx]);
     iDisplayTeamIdx = iDisplayY + 22;
 
@@ -2015,10 +2030,10 @@ static void ShowLapRecordsDrawPage(int iFirstRecordIdx, int iLastRecordIdx)
       if ( (iCarType & 0xFu) >= 8 )
         front_text(front_vga[3], "CHEAT", font2_ascii, font2_offsets, 165, iTextY, 0x8Fu, 0);
       else
-        display_block(scrbuf, front_vga[0], smallcars[(iCarType & 0x10) != 0][iCarType & 0xF], 165, iCarY, 0);
+        display_small_car((iCarType & 0x10) != 0, iCarType & 0xF, 165, iCarY);
 
       // display kill count icon and number
-      display_block(scrbuf, front_vga[0], 9, 540, iKillIconY, 0);
+      display_skull(540, iKillIconY);
       sprintf(buffer, (uint8 *)"%i", RecordKills[iArrayIdx]);
       front_text(front_vga[3], buffer, font2_ascii, font2_offsets, 560, iTextY, 0x8Fu, 0);
 

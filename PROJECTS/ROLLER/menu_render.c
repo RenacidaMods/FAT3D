@@ -186,6 +186,15 @@ int menu_render_picture_ready(MenuRenderer *renderer) {
 #endif
 }
 
+void menu_render_free_small_cars(MenuRenderer *renderer) {
+#if defined(IS_WASM)
+    (void)renderer;
+#else
+    if (renderer && renderer->gpu)
+        menu_render_gpu_free_small_cars(renderer->gpu);
+#endif
+}
+
 int menu_render_present_picture(MenuRenderer *renderer, const uint8 *indexed,
                                 const tColor *palette) {
 #if defined(IS_WASM)

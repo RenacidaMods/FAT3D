@@ -56,6 +56,8 @@ void menu_render_fill(MenuRenderer *renderer, int x, int y, int width,
  * on and loaded. present_picture: shows the picture through the GPU menu
  * renderer with picture_text's letters on top; 0 if the GPU menus are off. */
 int menu_render_picture_ready(MenuRenderer *renderer);
+/* FAT3D: frees the small 3D cars of the results tables (called by picture_text_end). */
+void menu_render_free_small_cars(MenuRenderer *renderer);
 int menu_render_present_picture(MenuRenderer *renderer, const uint8 *indexed,
                                 const tColor *palette);
 

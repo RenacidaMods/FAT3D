@@ -14,6 +14,7 @@
 #include "menu_font_hd.h"          /* FAT3D: "Modern menu font" letters */
 #include "snapshot.h"              /* FAT3D: GPU menu snapshots */
 #include "picture_text.h"          /* FAT3D: modern font on 640x400 picture screens */
+#include "sound.h"                 /* FAT3D: loadDOS (the race palette for the small results cars) */
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
@@ -68,6 +69,7 @@ typedef struct {
     int indexCount;
     bool loaded;
     bool smooth; // HD car sheet: sample with meshSmoothSampler
+    float box[6];  // FAT3D: car meshes: min x, y, z, max x, y, z (without the shadow quad)
 } MeshPreview;
 
 typedef enum {
@@ -89,9 +91,10 @@ typedef struct {
     bool smooth;
     bool shine;               // car: draw with meshPipelineCarShine when Car shine is on
     float shineVS[12];        // its camera position, up and X axis in the car's own coordinates
+    float fDark;              // FAT3D: 0 to 1, how much darker (small results cars fading with the screen)
 } MeshDrawCommand;
 
-#define MAX_MESH_DRAWS 4
+#define MAX_MESH_DRAWS 48   /* FAT3D: 32 small 3D cars on the results tables (team table: 2 a row) */
 
 struct MenuRendererGPU {
     SDL_GPUDevice *device;
@@ -148,6 +151,9 @@ struct MenuRendererGPU {
     MeshPreview carMesh;
     int loadedCarIdx;       // -1 = no car loaded (avoids per-frame reload)
     bool loadedAdvancedCars; // TEX_OFF_ADVANCED_CARS state when car mesh was built
+    MeshPreview smallCarMesh[8];   // FAT3D: the 3D cars on the results tables, designs 0-7
+    bool smallCarAdvanced[8];      // TEX_OFF_ADVANCED_CARS state when each was built
+    int smallCarTexSlot[8];        // car texture slot loaded for it (0: none), freed with it
     int iLoadedTrackGen;    // g_iTrackLoadGeneration at build; -1 = no mesh (avoids per-frame reload)
     MeshPreview trackMesh;
 
@@ -403,7 +409,7 @@ static void ReplayMeshDraws(MenuRendererGPU *r, SDL_GPURenderPass *renderPass)
     for (int i = 0; i < r->meshDrawCount; i++) {
         MeshDrawCommand *cmd = &r->meshDraws[i];
         SDL_GPUGraphicsPipeline *pWantedPipeline = r->meshPipeline;
-        bool bShine = cmd->shine && g_fCarShine > 0.0f && r->meshPipelineCarShine;
+        bool bShine = cmd->shine && (g_fCarShine > 0.0f || cmd->fDark > 0.0f) && r->meshPipelineCarShine;
         if (cmd->ePipeline == MESH_PIPELINE_TRACK_SHADOW)
             pWantedPipeline = r->meshPipelineTrackShadow;
         else if (cmd->ePipeline == MESH_PIPELINE_TRACK)
@@ -442,6 +448,7 @@ static void ReplayMeshDraws(MenuRendererGPU *r, SDL_GPURenderPass *renderPass)
                      g_fCarShine, g_fCarShineGlint, g_fCarShineDark, g_fCarShineSmooth,
                      g_fCarShineBevel, g_fSunShade,   /* same sun as race cars */
                      {0}, {0}, {0} };
+            pu.shadow[2] = cmd->fDark;   /* FAT3D: small results cars fade with the screen */
             SDL_PushGPUFragmentUniformData(r->cmdBuf, 0, &pu, sizeof(pu));
         } else {
             SDL_PushGPUVertexUniformData(r->cmdBuf, 0, cmd->mvp, sizeof(cmd->mvp));
@@ -746,6 +753,8 @@ void menu_render_gpu_destroy(MenuRendererGPU *r)
     if (r->picture) SDL_ReleaseGPUTexture(r->device, r->picture);
     if (r->pictureTransfer) SDL_ReleaseGPUTransferBuffer(r->device, r->pictureTransfer);
     FreeMeshPreview(r->device, &r->carMesh, r->whiteTexture);
+    for (int i = 0; i < 8; i++)
+        FreeMeshPreview(r->device, &r->smallCarMesh[i], r->whiteTexture);
     FreeMeshPreview(r->device, &r->trackMesh, r->whiteTexture);
     if (r->whiteTexture) SDL_ReleaseGPUTexture(r->device, r->whiteTexture);
     if (r->softShadowTex) SDL_ReleaseGPUTexture(r->device, r->softShadowTex);
@@ -812,6 +821,7 @@ void menu_render_gpu_begin_frame(MenuRendererGPU *r)
     r->vertexCount = 0;
     r->drawCommandCount = 0;
     r->meshDrawCount = 0;
+    memset(r->meshDraws, 0, sizeof(r->meshDraws));   /* FAT3D: fields a caller doesn't set are 0 */
     r->currentLayer = MENU_LAYER_BACKGROUND;
     r->cmdBuf = NULL;
     r->swapchainTexture = NULL;
@@ -1603,9 +1613,23 @@ static void PictureBoldLine(MenuRendererGPU *r, const PictureTextGlyph *g, int n
     }
 }
 
+static const MeshPreview *SmallCarMesh(MenuRendererGPU *r, int iDesign);
+static void QueueSmallCar(MenuRendererGPU *r, const MeshPreview *m,
+                          float x, float y, float w, float h, float fDark);
+
 bool menu_render_gpu_present_picture(MenuRendererGPU *r, const uint8 *indexed, const tColor *pal)
 {
     if (!r || !indexed || !pal) return false;
+    /* FAT3D: the 3D cars this screen needs, built before the frame records
+     * anything (making GPU buffers mid-frame isn't safe: scene_render_gpu.c,
+     * prepare_frame_textures). */
+    {
+        const PictureTextGlyph *pg = picture_text_glyphs();
+        int pn = picture_text_count();
+        for (int i = 0; i < pn; i++)
+            if (pg[i].byKind == PICTURE_TEXT_CAR)
+                SmallCarMesh(r, (int)pg[i].ch);
+    }
     const Uint32 W = MENU_WIDTH, H = MENU_HEIGHT;
     if (!r->picture) {
         SDL_GPUTextureCreateInfo ti = {0};
@@ -1660,8 +1684,42 @@ bool menu_render_gpu_present_picture(MenuRendererGPU *r, const uint8 *indexed, c
 
         const PictureTextGlyph *g = picture_text_glyphs();
         int n = picture_text_count();
+        /* FAT3D: how far the screen has faded, for the 3D cars (the picture
+         * and the letters fade with the palette itself). */
+        float fLit = 1.0f;
+        {
+            int iNow = 0, iFull = 0;
+            for (int c = 0; c < 256; c++) {
+                iNow += pal[c].byR + pal[c].byG + pal[c].byB;
+                iFull += palette[c].byR + palette[c].byG + palette[c].byB;
+            }
+            if (iFull > 0 && iNow < iFull) fLit = (float)iNow / (float)iFull;
+        }
         if (n > 0 && FontHDLoad(r)) {
             for (int i = 0; i < n; ) {
+                if (g[i].byKind == PICTURE_TEXT_CAR) {
+                    /* A small car picture: the car's 3D model (else the 1995 picture). */
+                    QueueSmallCar(r, SmallCarMesh(r, (int)g[i].ch), (float)g[i].nCellX, (float)g[i].nBaseY,
+                                  (float)g[i].nCellW, (float)g[i].nCap, 1.0f - fLit);
+                    i++;
+                    continue;
+                }
+                if (g[i].byKind == PICTURE_TEXT_SKULL) {
+                    /* The skull: outline, bones, skull and its shading stacked in the icon's box. */
+                    static const char acLayer[4] = { 's', 'b', 'S', 'h' };
+                    const uint8 abyTint[4] = { g[i].byTint3, g[i].byTint2, g[i].byColour, g[i].byTint2 };
+                    for (int l = 0; l < 4; l++) {
+                        const MenuFontHDGlyph *hd = FontHDGlyph(MENU_FONT_HD_TITLE, NULL, acLayer[l]);
+                        if (!hd || hd->x1 <= hd->x0 || hd->y1 <= hd->y0) continue;
+                        float sx = (float)g[i].nCellW / (float)(hd->x1 - hd->x0);
+                        float sy = (float)g[i].nCap / (float)(hd->y1 - hd->y0);
+                        float cr, cg, cb;
+                        FontHDColour(pal, abyTint[l], &cr, &cg, &cb);
+                        FontHDEmit(r, hd, (float)g[i].nCellX, (float)(g[i].nBaseY + g[i].nCap), sx, sy, cr, cg, cb);
+                    }
+                    i++;
+                    continue;
+                }
                 if (g[i].byKind == PICTURE_TEXT_TITLE) {
                     /* A results title: the whole word stretched to the 1995 letters. */
                     const MenuFontHDGlyph *hd = FontHDGlyph(MENU_FONT_HD_TITLE, NULL, g[i].ch);
@@ -1817,13 +1875,14 @@ static SDL_GPUTexture *BuildCarTextureAtlas(MenuRendererGPU *r, int carIdx,
     return game_render_hw_build_car_atlas(r->device, carIdx, pal, outNumTiles, outAtlasH, outScale);
 }
 
-void menu_render_gpu_load_car_mesh(MenuRendererGPU *r, int carIdx, const tColor *pal)
+/* Builds car design carIdx's menu mesh into *out (empty on entry). FAT3D:
+ * split out of menu_render_gpu_load_car_mesh so the results tables can keep
+ * several cars. Creates GPU buffers and textures, so it must run outside a
+ * frame being recorded (see prepare_frame_textures in scene_render_gpu.c). */
+static bool BuildCarMesh(MenuRendererGPU *r, int carIdx, const tColor *pal, MeshPreview *out)
 {
     bool wantAdvanced = (textures_off & TEX_OFF_ADVANCED_CARS) != 0;
-    if (r->loadedCarIdx == carIdx && r->carMesh.loaded && r->loadedAdvancedCars == wantAdvanced) return;
-    menu_render_gpu_free_car_mesh(r);
-
-    if (carIdx < 0 || carIdx > CAR_DESIGN_DEATH) return;
+    if (carIdx < 0 || carIdx > CAR_DESIGN_DEATH) return false;
 
     tCarDesign *design = &CarDesigns[carIdx];
     int numPols = design->byNumPols;
@@ -1831,7 +1890,7 @@ void menu_render_gpu_load_car_mesh(MenuRendererGPU *r, int carIdx, const tColor 
     tVec3 *coords = design->pCoords;
     tPolygon *pols = design->pPols;
     tAnimation *pAnms = design->pAnms;
-    if (!coords || !pols || numPols == 0) return;
+    if (!coords || !pols || numPols == 0) return false;
 
     // Build texture atlas from car texture data
     int numTiles = 0, atlasH = 0, atlasScale = 1;
@@ -2114,6 +2173,13 @@ void menu_render_gpu_load_car_mesh(MenuRendererGPU *r, int carIdx, const tColor 
         };
         static const float shadowUV[4][2] = { {0, 0}, {0, 1}, {1, 1}, {1, 0} };
         int shadowBase = vertCount;
+        /* FAT3D: the car's size, for the small results cars (before the shadow). */
+        for (int k = 0; k < 3; k++) { out->box[k] = 1e30f; out->box[3 + k] = -1e30f; }
+        for (int vi = 0; vi < vertCount; vi++)
+            for (int k = 0; k < 3; k++) {
+                if (vertices[vi].position[k] < out->box[k]) out->box[k] = vertices[vi].position[k];
+                if (vertices[vi].position[k] > out->box[3 + k]) out->box[3 + k] = vertices[vi].position[k];
+            }
         for (int v = 0; v < 4; v++) {
             MeshVertex *mv = &vertices[vertCount++];
             mv->position[0] = shadowCorners[v][0];
@@ -2136,16 +2202,14 @@ void menu_render_gpu_load_car_mesh(MenuRendererGPU *r, int carIdx, const tColor 
     }
 
     if (idxCount > 0) {
-        r->carMesh.vertexBuffer = scene_render_gpu_upload_buffer(r->device,
+        out->vertexBuffer = scene_render_gpu_upload_buffer(r->device,
             SDL_GPU_BUFFERUSAGE_VERTEX, vertices, vertCount * sizeof(MeshVertex));
-        r->carMesh.indexBuffer = scene_render_gpu_upload_buffer(r->device,
+        out->indexBuffer = scene_render_gpu_upload_buffer(r->device,
             SDL_GPU_BUFFERUSAGE_INDEX, indices, idxCount * sizeof(uint32));
-        r->carMesh.texture = atlas ? atlas : r->whiteTexture;
-        r->carMesh.smooth = atlas && atlasScale > 1;
-        r->carMesh.indexCount = idxCount;
-        r->carMesh.loaded = true;
-        r->loadedCarIdx = carIdx;
-        r->loadedAdvancedCars = wantAdvanced;
+        out->texture = atlas ? atlas : r->whiteTexture;
+        out->smooth = atlas && atlasScale > 1;
+        out->indexCount = idxCount;
+        out->loaded = true;
     } else if (atlas) {
         game_render_hw_release_car_atlas(r->device, atlas);
     }
@@ -2154,6 +2218,146 @@ void menu_render_gpu_load_car_mesh(MenuRendererGPU *r, int carIdx, const tColor 
     free(indices);
     free(cornerN);
     free(cornerB);
+    return out->loaded;
+}
+
+void menu_render_gpu_load_car_mesh(MenuRendererGPU *r, int carIdx, const tColor *pal)
+{
+    bool wantAdvanced = (textures_off & TEX_OFF_ADVANCED_CARS) != 0;
+    if (r->loadedCarIdx == carIdx && r->carMesh.loaded && r->loadedAdvancedCars == wantAdvanced) return;
+    menu_render_gpu_free_car_mesh(r);
+    if (BuildCarMesh(r, carIdx, pal, &r->carMesh)) {
+        r->loadedCarIdx = carIdx;
+        r->loadedAdvancedCars = wantAdvanced;
+    }
+}
+
+/* FAT3D: the small 3D car of design iDesign (0-7) for the results tables,
+ * built on first use and kept (rebuilt if Advanced cars changes). NULL if it
+ * can't be built (the caller then draws the 1995 picture). */
+/* The race palette (PALETTE.PAL): the results screens' own palettes colour
+ * the cars' flat panels wrongly. Falls back to the current palette. */
+static const tColor *SmallCarPalette(void)
+{
+    static tColor s_aPal[256];
+    static bool s_bLoaded;
+    if (!s_bLoaded) {
+        void *pData = NULL;
+        if (loadDOS("palette.pal", &pData) && pData) {
+            const uint8 *pRaw = (const uint8 *)pData;
+            for (int i = 0; i < 256; i++) {
+                s_aPal[i].byR = pRaw[i * 3 + 0];
+                s_aPal[i].byG = pRaw[i * 3 + 1];
+                s_aPal[i].byB = pRaw[i * 3 + 2];
+            }
+            free(pData);
+            s_bLoaded = true;
+        }
+    }
+    return s_bLoaded ? s_aPal : palette;
+}
+
+static const MeshPreview *SmallCarMesh(MenuRendererGPU *r, int iDesign)
+{
+    if (iDesign < 0 || iDesign >= 8) return NULL;
+    bool wantAdvanced = (textures_off & TEX_OFF_ADVANCED_CARS) != 0;
+    MeshPreview *m = &r->smallCarMesh[iDesign];
+    if (m->loaded && r->smallCarAdvanced[iDesign] == wantAdvanced) return m;
+    FreeMeshPreview(r->device, m, r->whiteTexture);
+    /* The car's textures: the race frees them before the results screens,
+     * so load them into a free slot (as the winner screen does) for as long
+     * as it takes to build the mesh. The atlas builder finds a car's slot
+     * through car_texmap, set for the build and put back. */
+    int iType = CarDesigns[iDesign].carType;
+    int iSlot = (iType >= 0 && iType < 16) ? car_texs_loaded[iType] : -1;
+    bool bLoadedHere = false;
+    if (iSlot < 1 || iSlot > 16 || !cartex_vga[iSlot - 1]) {
+        iSlot = 0;
+        for (int s = 16; s >= 1 && !iSlot; s--)
+            if (!cartex_vga[s - 1]) iSlot = s;
+        if (iSlot && iType >= 0) {
+            LoadCarTexture(iType, (uint8)iSlot);
+            bLoadedHere = cartex_vga[iSlot - 1] != NULL;
+        }
+    }
+    int iSavedMap = car_texmap[iDesign];
+    car_texmap[iDesign] = iSlot;
+    bool bBuilt = BuildCarMesh(r, iDesign, SmallCarPalette(), m);
+    car_texmap[iDesign] = iSavedMap;
+    /* Kept until the screen ends: the atlas builder shares atlases by slot,
+     * so each car keeps its own slot while its mesh lives. */
+    if (bLoadedHere)
+        r->smallCarTexSlot[iDesign] = iSlot;
+    if (!bBuilt) return NULL;
+    r->smallCarAdvanced[iDesign] = wantAdvanced;
+    return m;
+}
+
+void menu_render_gpu_free_small_cars(MenuRendererGPU *r)
+{
+    if (!r) return;
+    for (int i = 0; i < 8; i++) {
+        if (r->smallCarMesh[i].loaded)
+            FreeMeshPreview(r->device, &r->smallCarMesh[i], r->whiteTexture);
+        if (r->smallCarTexSlot[i] > 0) {
+            fre((void **)&cartex_vga[r->smallCarTexSlot[i] - 1]);
+            r->smallCarTexSlot[i] = 0;
+        }
+    }
+}
+
+/* FAT3D: a small 3D car filling the 1995 small car picture's box (x, y, w, h
+ * in 640x400 menu pixels), at the picture's angle: from the car's side, nose
+ * to the right, a little from above and from the front. */
+#define SMALL_CAR_AZIMUTH  (-1.35f)  /* radians round the car from behind */
+#define SMALL_CAR_ELEVATION 0.30f    /* radians above level */
+#define SMALL_CAR_FOV       0.20f    /* vertical field of view: nearly flat, like the pictures */
+#define SMALL_CAR_FILL      1.00f    /* car length across the box's width */
+static void QueueSmallCar(MenuRendererGPU *r, const MeshPreview *m,
+                          float x, float y, float w, float h, float fDark)
+{
+    if (!m || !m->loaded || r->meshDrawCount >= MAX_MESH_DRAWS || w <= 0.0f || h <= 0.0f) return;
+    float az = SMALL_CAR_AZIMUTH, el = SMALL_CAR_ELEVATION;
+    float cx = 0.5f * (m->box[0] + m->box[3]);
+    float cy = 0.5f * (m->box[1] + m->box[4]);
+    float cz = 0.5f * (m->box[2] + m->box[5]);
+    float lenX = m->box[3] - m->box[0], lenZ = m->box[5] - m->box[2];
+    float halfLen = 0.5f * (lenZ > lenX ? lenZ : lenX);
+
+    /* A viewport twice the box's size round its centre, so no part of the
+     * car is cut off; the car is fitted to the box itself. */
+    float pw = w * 2.0f, ph = h * 3.0f;
+    float aspect = pw / ph;
+    float tanHalf = tanf(0.5f * SMALL_CAR_FOV);
+    float dist = halfLen / (SMALL_CAR_FILL * (w / pw) * tanHalf * aspect);
+    float ex = cx + dist * cosf(el) * sinf(az);
+    float ey = cy + dist * sinf(el);
+    float ez = cz - dist * cosf(el) * cosf(az);
+
+    float view[16], proj[16], mvp[16];
+    MakeLookAt(view, ex, ey, ez, cx, cy, cz);
+    MakePerspective(proj, SMALL_CAR_FOV, aspect, dist * 0.25f, dist * 4.0f);
+    Mat4Multiply(mvp, proj, view);
+
+    MeshDrawCommand *cmd = &r->meshDraws[r->meshDrawCount++];
+    cmd->vertexBuffer = m->vertexBuffer;
+    cmd->indexBuffer = m->indexBuffer;
+    cmd->texture = m->texture;
+    cmd->smooth = m->smooth;
+    cmd->shine = true;
+    memset(cmd->shineVS, 0, sizeof(cmd->shineVS));
+    cmd->shineVS[0] = ex; cmd->shineVS[1] = ey; cmd->shineVS[2] = ez;   /* no model turn */
+    cmd->shineVS[5] = 1.0f;                                           /* up */
+    cmd->shineVS[8] = 1.0f;                                           /* X axis */
+    cmd->indexCount = m->indexCount > 6 ? m->indexCount - 6 : m->indexCount;   /* no shadow */
+    cmd->iFirstIndex = 0;
+    memcpy(cmd->mvp, mvp, sizeof(mvp));
+    cmd->vpX = x + 0.5f * w - 0.5f * pw;
+    cmd->vpY = y + 0.5f * h - 0.5f * ph;
+    cmd->vpW = pw;
+    cmd->vpH = ph;
+    cmd->ePipeline = MESH_PIPELINE_CAR;
+    cmd->fDark = fDark > 1e-4f ? fDark : 1e-4f;   /* > 0: always the shine pipeline */
 }
 
 void menu_render_gpu_free_car_mesh(MenuRendererGPU *r)

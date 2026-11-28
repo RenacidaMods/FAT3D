@@ -77,6 +77,8 @@ void menu_render_gpu_scaled_text(MenuRendererGPU *renderer, int fontSlot,
 // 3D mesh previews
 void menu_render_gpu_load_car_mesh(MenuRendererGPU *renderer, int carIdx, const tColor *palette);
 void menu_render_gpu_free_car_mesh(MenuRendererGPU *renderer);
+// FAT3D: frees the small 3D cars of the results tables (picture_text_end).
+void menu_render_gpu_free_small_cars(MenuRendererGPU *renderer);
 void menu_render_gpu_draw_car_preview(MenuRendererGPU *renderer, float angle, float distance,
                                   int carYaw,
                                   int destX, int destY, int destW, int destH);

@@ -22,7 +22,9 @@
 enum {
   PICTURE_TEXT_PLAIN = 0, /* font2 (the list font): one letter in its old block */
   PICTURE_TEXT_BOLD = 1,  /* font4 / font5 (big condensed): laid out a whole line at a time */
-  PICTURE_TEXT_TITLE = 2  /* a painted title (tabtext.bm): ch '0' + block, the box its letters */
+  PICTURE_TEXT_TITLE = 2, /* a painted title (tabtext.bm): ch '0' + block, the box its letters */
+  PICTURE_TEXT_CAR = 3,   /* a small car picture (smallcar.bm): ch = car design, the box the block */
+  PICTURE_TEXT_SKULL = 4  /* a skull icon (smallcar.bm block 9): the box the block; tints below */
 };
 
 typedef struct {
@@ -35,6 +37,7 @@ typedef struct {
   short nInkL, nInkR;   /* its ink columns from nCellX (nInkR < nInkL: none) */
   short nBaseY, nCap;   /* the line's baseline and capital height */
   short nLineX, nLineW; /* bold lines: the x passed to front_text, old width */
+  uint8 byTint2, byTint3; /* skulls: palette indexes of the bones and the outline */
 } PictureTextGlyph;
 
 void picture_text_begin(void);  /* a picture screen starts drawing its picture */
@@ -49,6 +52,19 @@ const PictureTextGlyph *picture_text_glyphs(void);
  * nCellX, nCellW = the letters' left edge and width, nBaseY = their bottom,
  * nCap = their height. */
 bool picture_text_title(tBlockHeader *pSheet, int iIdx, int iX, int iY);
+
+/* FAT3D: a small car picture (smallcar.bm block iBlock, of car design
+ * iDesign) at (iX, iY): true if it's listed to be drawn as that car's 3D
+ * model instead (the caller then skips the block). Designs 0-7 only. Box:
+ * nCellX, nBaseY = the block's top left, nCellW, nCap = its size. */
+bool picture_text_car(tBlockHeader *pSheet, int iBlock, int iDesign, int iX, int iY);
+
+/* FAT3D: the skull icon (smallcar.bm block 9) at (iX, iY): true if it's
+ * listed to be drawn as the modern skull (the caller skips the block). Box as
+ * for cars; byColour, byTint2, byTint3 = the 1995 icon's lightest, middle and
+ * darkest colours (skull; bones and shading; outline), so it fades with the
+ * screen. */
+bool picture_text_skull(tBlockHeader *pSheet, int iX, int iY);
 
 /* Called by front_text. True if it drew the line (the modern letters listed,
  * the rest drawn into the picture), false to draw it the 1995 way. */

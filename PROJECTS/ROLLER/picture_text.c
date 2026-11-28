@@ -26,6 +26,9 @@ void picture_text_begin(void)
 
 void picture_text_end(void)
 {
+  /* The small 3D cars hold shared car atlases: let them go with the screen. */
+  if (s_bScreen)
+    menu_render_free_small_cars(GetMenuRenderer());
   s_iCount = 0;
   s_bScreen = false;
 }
@@ -93,11 +96,73 @@ static void BlockInk(tBlockHeader *pFont, int iIdx, int *pL, int *pT, int *pR, i
   }
 }
 
+/* A picture screen is drawing with the modern look and there's room in the list. */
+static bool picture_text_ready(void)
+{
+  return s_bScreen && g_bModernMenuFont && g_iCRTFilterMode == 0
+      && menu_render_picture_ready(GetMenuRenderer()) && s_iCount < PICTURE_TEXT_MAX;
+}
+
+static PictureTextGlyph *picture_text_box(uint8 byKind, char ch, int iX, int iY, int iW, int iH)
+{
+  PictureTextGlyph *g = &s_glyphs[s_iCount++];
+  memset(g, 0, sizeof(*g));
+  g->ch = ch;
+  g->byKind = byKind;
+  g->nLine = s_nLine++;
+  g->nCellX = (short)iX;
+  g->nCellW = (short)iW;
+  g->nBaseY = (short)iY;
+  g->nCap = (short)iH;
+  return g;
+}
+
+bool picture_text_car(tBlockHeader *pSheet, int iBlock, int iDesign, int iX, int iY)
+{
+  if (!pSheet || iDesign < 0 || iDesign > 7 || iBlock < 0 || !picture_text_ready())
+    return false;
+  const tBlockHeader *pBlock = &pSheet[iBlock];
+  if (pBlock->iWidth <= 0 || pBlock->iHeight <= 0)
+    return false;
+  picture_text_box(PICTURE_TEXT_CAR, (char)iDesign, iX, iY, pBlock->iWidth, pBlock->iHeight);
+  return true;
+}
+
+bool picture_text_skull(tBlockHeader *pSheet, int iX, int iY)
+{
+  if (!pSheet || !picture_text_ready())
+    return false;
+  /* The 1995 skull's colours: its lightest (the skull), its darkest (the
+   * outline) and the commonest in between (the bones). Index 0 is see-through. */
+  const tBlockHeader *pBlock = &pSheet[9];
+  const uint8 *pPx = (const uint8 *)pSheet + pBlock->iDataOffset;
+  int aiCount[256] = {0};
+  for (int i = 0; i < pBlock->iWidth * pBlock->iHeight; i++)
+    if (pPx[i]) aiCount[pPx[i]]++;
+  int iLight = -1, iDark = -1, iLightSum = -1, iDarkSum = 1000;
+  for (int c = 1; c < 256; c++) {
+    if (!aiCount[c]) continue;
+    int s = palette[c].byR + palette[c].byG + palette[c].byB;
+    if (s > iLightSum) { iLightSum = s; iLight = c; }
+    if (s < iDarkSum) { iDarkSum = s; iDark = c; }
+  }
+  if (iLight < 0)
+    return false;
+  int iMid = iLight, iMidCount = 0;
+  for (int c = 1; c < 256; c++) {
+    int s = palette[c].byR + palette[c].byG + palette[c].byB;
+    if (aiCount[c] > iMidCount && s > iDarkSum + 30 && s < iLightSum - 20) { iMidCount = aiCount[c]; iMid = c; }
+  }
+  PictureTextGlyph *g = picture_text_box(PICTURE_TEXT_SKULL, 's', iX, iY, pBlock->iWidth, pBlock->iHeight);
+  g->byColour = (uint8)iLight;
+  g->byTint2 = (uint8)iMid;
+  g->byTint3 = (uint8)iDark;
+  return true;
+}
+
 bool picture_text_title(tBlockHeader *pSheet, int iIdx, int iX, int iY)
 {
-  if (!s_bScreen || !g_bModernMenuFont || g_iCRTFilterMode != 0 || !pSheet || iIdx < 0 || iIdx > 4)
-    return false;
-  if (!menu_render_picture_ready(GetMenuRenderer()) || s_iCount >= PICTURE_TEXT_MAX)
+  if (!pSheet || iIdx < 0 || iIdx > 4 || !picture_text_ready())
     return false;
   /* The letters are the block's light pixels (white); their main colour is
    * kept as the tint, so the title fades with the screen's palette. */
