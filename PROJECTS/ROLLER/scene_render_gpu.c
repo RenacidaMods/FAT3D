@@ -6768,8 +6768,22 @@ static void surface_uv_log(const char *type, int texId, int surfIdx, int surface
  * plane) skip the side/FOV test entirely and are let through: they're close
  * to the camera and cheap regardless, and dividing by a near-zero/negative
  * depth for a behind-camera vertex would give a meaningless projection. */
+/* FAT3D: track surfaces (subdivide type AUTO) use a tight margin. A quad
+ * wholly in front of the camera projects inside the outline of its four
+ * projected corners (straight lines stay straight in front of the camera),
+ * so when all four corners are past the same screen edge none of it can be
+ * seen, whatever the margin. The 3.0 margin left about 40% of the off-screen
+ * track quads at Draw distance 100% going through the full texture and UV
+ * work (measured at 4K on intro 2: 757 of 1,833 built quads were off
+ * screen). The vertical test now includes the horizon shift build_mvp
+ * applies, which the old test left out. Other quads (buildings, signs,
+ * clouds) keep the loose margin. */
+#define FRUSTUM_NDC_MARGIN_TRACK 1.05f
+#define FRUSTUM_NDC_MARGIN_OTHER 3.0f
+
 static bool scene_render_gpu_quad_frustum_culled(const SceneRendererGPU *r,
-                                                  const SceneRenderVertex verts[4])
+                                                  const SceneRenderVertex verts[4],
+                                                  float kNdcMargin)
 {
     float fwd_x = r->proj.view[0][2], fwd_y = r->proj.view[1][2], fwd_z = r->proj.view[2][2];
     float cx = r->camera.viewX, cy = r->camera.viewY, cz = r->camera.viewZ;
@@ -6786,20 +6800,16 @@ static bool scene_render_gpu_quad_frustum_culled(const SceneRendererGPU *r,
 
     float right_x = r->proj.view[0][0], right_y = r->proj.view[1][0], right_z = r->proj.view[2][0];
     float up_x    = r->proj.view[0][1], up_y    = r->proj.view[1][1], up_z    = r->proj.view[2][1];
-    int   vpW = r->viewportW > 0 ? r->viewportW : 640;
-    int   vpH = r->viewportH > 0 ? r->viewportH : 400;
-    float ss   = effective_screen_scale(r, vpH);
-    float fovX = (2.0f * r->camera.fovScale * r->fovMultiplier * ss) / (float)vpW;
-    float fovY = (2.0f * r->camera.fovScale * r->fovMultiplier * ss) / (float)vpH;
+    float fovX, fovY, shiftY;
+    scene_view_projection(r, &fovX, &fovY, &shiftY);   /* the terms build_mvp draws with */
 
-    const float kNdcMargin = 3.0f;
     bool allLeft = true, allRight = true, allAbove = true, allBelow = true;
     for (int k = 0; k < 4; k++) {
         float dx = verts[k].x-cx, dy = verts[k].y-cy, dz = verts[k].z-cz;
         float viewX = right_x*dx + right_y*dy + right_z*dz;
         float viewY = up_x*dx    + up_y*dy    + up_z*dz;
         float ndcX = fovX * viewX / depth[k];
-        float ndcY = fovY * viewY / depth[k];
+        float ndcY = fovY * viewY / depth[k] + shiftY;
         if (ndcX > -kNdcMargin) allLeft  = false;
         if (ndcX <  kNdcMargin) allRight = false;
         if (ndcY > -kNdcMargin) allAbove = false;
@@ -7548,7 +7558,9 @@ void scene_render_gpu_quad_world_legacy(SceneRendererGPU *r,
     if (surfaceFlags & SURFACE_FLAG_SKIP_RENDER) return;
     if (r->vertexCount + 6 > SCENE_GPU_MAX_VERTICES) return;
     if (r->drawCmdCount >= SCENE_GPU_MAX_DRAW_CMDS)  return;
-    if (scene_render_gpu_quad_frustum_culled(r, verts)) return;
+    if (scene_render_gpu_quad_frustum_culled(r, verts,
+            options.subdivideType == SCENE_RENDER_SUBDIVIDE_TYPE_AUTO
+                ? FRUSTUM_NDC_MARGIN_TRACK : FRUSTUM_NDC_MARGIN_OTHER)) return;
     s_lastUV.valid = false;
     s_lastUV.isFloorLike = false;
     s_lastUV.wzRowBot = false;
