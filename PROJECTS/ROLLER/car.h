@@ -243,5 +243,21 @@ void DisplayCarWithPose(int iCarIndex, uint8 *pScreenBuffer, float fDistanceToCa
 int carZcmp(const void *pCar1, const void *pCar2);
 void DisplayCarSmoke(int carIdx, const CarRenderPose *pose);
 
+/* FAT3D: a destroyed car fades out instead of vanishing (GPU, one 3D view).
+ * While a car burns its body gets darker and darker; when it respawns or is
+ * out of the race, its fire and smoke carry on drifting for a moment where it
+ * was as they fade away. Drawing only: nothing here changes the race, its
+ * random numbers or replays.
+ *   car_fade_update: once per frame before the cars are queued (repeat calls
+ *     in the same game tick do nothing).
+ *   car_fade_depth: true while car carIdx's old explosion is fading; its view
+ *     depth for the render queue.
+ *   DisplayCarSmokeFade: draws its fading fire and smoke.
+ *   car_death_dark: how dark its body is drawn, 0 to 1. */
+void car_fade_update(void);
+bool car_fade_depth(int carIdx, float *pfDepth);
+void DisplayCarSmokeFade(int carIdx);
+float car_death_dark(int carIdx);
+
 //-------------------------------------------------------------------------------------------------
 #endif

@@ -2155,9 +2155,171 @@ LABEL_117:
 /* Draw smoke/spray particles for a car using proper 3D perspective projection.
  * In the SW path this is handled inside DisplayCarWithPose (car.c ~1762).
  * In GPU mode DisplayCarWithPose does not run, so we call this separately. */
+static void car_smoke_draw(int carIdx, const tCar *pCar, const CarRenderPose *pose,
+                           const tCarSpray *pSprayArray);
+
 void DisplayCarSmoke(int carIdx, const CarRenderPose *pose)
 {
-    tCar *pCar = &Car[carIdx];
+    car_smoke_draw(carIdx, &Car[carIdx], pose, CarSpray[carIdx]);
+}
+
+/* --------------------------------------------------------------------------
+ * FAT3D: a destroyed car fades out (see car.h).
+ *
+ * A car that loses all its health burns for a moment, then the race either
+ * puts it back on the track somewhere else (it had lives left) or takes it
+ * out (byLives = -1: lifted out of sight, no longer updated or drawn). Either
+ * way its explosion used to vanish in one frame. Here each car's latest state
+ * (pose, car and its 32 fire and smoke puffs) is kept every game tick; when
+ * the car respawns or is taken out, that copy is drawn where it was for
+ * CAR_FADE_TICKS: the explosion puffs keep drifting and growing the way the
+ * game moves them (no new ones), and everything fades to nothing. The fading
+ * copy goes in the render queue as car index + MAX_CARS. While it burns, the
+ * car's body is drawn darker and darker (car_death_dark).
+ * Timed in game ticks (game_frame), so pausing holds it and replays and GPU
+ * snapshots repeat it.
+ * -------------------------------------------------------------------------- */
+#define CAR_FADE_TICKS 54           /* 1.5 seconds */
+#define CAR_DARK_TICKS 36.0f        /* about 2/3 dark after a second, 90% after 2.3 (taken out) */
+#define CAR_DARK_MAX 0.85f
+
+typedef struct {
+    tCar car;
+    CarRenderPose pose;
+    tCarSpray aSpray[32];
+} tCarFadeCopy;
+
+typedef struct {
+    bool bRacing;               /* seen in the race (latest is its state) */
+    bool bBurning;              /* health 0 */
+    bool bFading;
+    int iFadeStart;             /* game_frame it respawned or was taken out */
+    int iBurnStart;             /* game_frame its health reached 0 */
+    tCarFadeCopy latest;
+    tCarFadeCopy fade;          /* what's fading */
+} tCarFade;
+
+static tCarFade s_aCarFade[MAX_CARS];
+static int s_iCarFadeFrame = INT_MIN;
+
+static void car_fade_begin(tCarFade *f)
+{
+    f->fade = f->latest;
+    f->bFading = true;
+    f->iFadeStart = game_frame;
+}
+
+void car_fade_update(void)
+{
+    if (game_frame == s_iCarFadeFrame)
+        return;
+    if (game_frame < s_iCarFadeFrame)       /* a new race */
+        memset(s_aCarFade, 0, sizeof(s_aCarFade));
+    s_iCarFadeFrame = game_frame;
+    for (int i = 0; i < numcars && i < MAX_CARS; i++) {
+        tCarFade *f = &s_aCarFade[i];
+        const tCar *pCar = &Car[i];
+        if (f->bFading && game_frame - f->iFadeStart >= CAR_FADE_TICKS)
+            f->bFading = false;
+        if ((pCar->byLives & 0x80u) != 0) {
+            if (f->bRacing)                 /* just taken out */
+                car_fade_begin(f);
+            f->bRacing = false;
+            f->bBurning = false;
+            continue;
+        }
+        if (pCar->fHealth > 0.0f) {
+            if (f->bBurning && f->bRacing)  /* back on the track */
+                car_fade_begin(f);
+            f->bBurning = false;
+        } else if (!f->bBurning) {
+            f->bBurning = true;
+            f->iBurnStart = game_frame;
+        }
+        f->bRacing = true;
+        f->latest.car = *pCar;
+        f->latest.pose.position = pCar->pos;
+        f->latest.pose.yaw = pCar->nYaw;
+        f->latest.pose.pitch = pCar->nPitch;
+        f->latest.pose.roll = pCar->nRoll;
+        memcpy(f->latest.aSpray, CarSpray[i], sizeof(f->latest.aSpray));
+    }
+}
+
+bool car_fade_depth(int carIdx, float *pfDepth)
+{
+    if (carIdx < 0 || carIdx >= MAX_CARS || !s_aCarFade[carIdx].bFading)
+        return false;
+    const tCarFadeCopy *c = &s_aCarFade[carIdx].fade;
+    float x = c->pose.position.fX, y = c->pose.position.fY, z = c->pose.position.fZ;
+    int iChunk = c->car.nCurrChunk;
+    if (iChunk >= 0 && iChunk < TRAK_LEN) {     /* as DrawCars: car space to the track */
+        const tVec3 *pa = localdata[iChunk].pointAy;
+        float wx = pa[0].fX * x + pa[0].fY * y + pa[0].fZ * z - pa[3].fX;
+        float wy = pa[1].fX * x + pa[1].fY * y + pa[1].fZ * z - pa[3].fY;
+        float wz = pa[2].fX * x + pa[2].fY * y + pa[2].fZ * z - pa[3].fZ;
+        x = wx; y = wy; z = wz;
+    }
+    *pfDepth = (x - viewx) * vk3 + (y - viewy) * vk6 + (z - viewz) * vk9;
+    return true;
+}
+
+void DisplayCarSmokeFade(int carIdx)
+{
+    if (carIdx < 0 || carIdx >= MAX_CARS || !game_render_particles_fade(g_pGameRenderer))
+        return;
+    const tCarFade *f = &s_aCarFade[carIdx];
+    int iAge = game_frame - f->iFadeStart;
+    if (!f->bFading || iAge < 0 || iAge >= CAR_FADE_TICKS)
+        return;
+    /* Move the explosion puffs on by iAge ticks, as dospray does (without the
+     * random part of their growth, and without starting new ones). */
+    tCarSpray aSpray[32];
+    memcpy(aSpray, f->fade.aSpray, sizeof(aSpray));
+    for (int i = 0; i < 32; i++) {
+        tCarSpray *p = &aSpray[i];
+        if (p->iLifeTime <= 0 || (uint8)p->iType != 2)
+            continue;
+        int iLife = p->iLifeTime;
+        for (int k = 0; k < iAge; k++) {
+            if (p->position.fX * p->position.fX + p->position.fY + p->position.fY < 1125000.0f
+                    && p->position.fZ < 450.0f && p->position.fZ > -100.0f) {
+                p->fSize += 6.0f;
+                p->position.fX += p->velocity.fX;
+                p->position.fY += p->velocity.fY;
+                p->position.fZ += p->velocity.fZ;
+            }
+            if ((--iLife & 7) == 0) {
+                int iNext = (uint8)p->iColor + 1;
+                ++p->iColor;
+                if (iNext > 20)
+                    p->iColor = 9490;
+            }
+        }
+        p->iLifeTime = 1;   /* keep it drawn: the fade ends it */
+    }
+    float s = (float)iAge / (float)CAR_FADE_TICKS;
+    game_render_set_particle_alpha(g_pGameRenderer, 1.0f - s * s * (3.0f - 2.0f * s));
+    car_smoke_draw(carIdx, &f->fade.car, &f->fade.pose, aSpray);
+    game_render_set_particle_alpha(g_pGameRenderer, 1.0f);
+}
+
+float car_death_dark(int carIdx)
+{
+    if (carIdx < 0 || carIdx >= MAX_CARS || !s_aCarFade[carIdx].bBurning)
+        return 0.0f;
+    const tCarFade *f = &s_aCarFade[carIdx];
+    /* Darker and darker for as long as it burns (a car waiting for a clear
+     * place to respawn can burn for several seconds). */
+    int iTicks = game_frame - f->iBurnStart;
+    if (iTicks <= 0)
+        return 0.0f;
+    return CAR_DARK_MAX * (1.0f - expf(-(float)iTicks / CAR_DARK_TICKS));
+}
+
+static void car_smoke_draw(int carIdx, const tCar *pCar, const CarRenderPose *pose,
+                           const tCarSpray *pSprayArray)
+{
 
     int iMotionX = 0, iMotionY = 0, iMotionZ = 0;
     if (pCar->nCurrChunk != -1 && !paused) {
@@ -2187,10 +2349,8 @@ void DisplayCarSmoke(int carIdx, const CarRenderPose *pose)
     int iCurrChunk = pCar->nCurrChunk;
     float *pChunk = (iCurrChunk >= 0 && iCurrChunk < TRAK_LEN) ? (float *)&localdata[iCurrChunk] : NULL;
 
-    tCarSpray *pSprayArray = CarSpray[carIdx];
-
     for (int i = 0; i < 32; i++) {
-        tCarSpray *p = &pSprayArray[i];
+        const tCarSpray *p = &pSprayArray[i];
         if (p->iLifeTime <= 0) continue;
 
         float px = p->position.fX, py = p->position.fY, pz = p->position.fZ;

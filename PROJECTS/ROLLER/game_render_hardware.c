@@ -863,6 +863,16 @@ static float car_tunnel_dark(int carIdx, float cover)
     return s_fDark[carIdx];
 }
 
+/* FAT3D: a burning car (no health left) gets darker and darker until it's
+ * out of the race (car_death_dark, car.c), on top of any tunnel darkness. */
+static float car_dark(int carIdx, float fTunnel)
+{
+    if (SnapshotGpuActive() && g_SnapshotConfig.bGpuStockLook)
+        return fTunnel;
+    float fDeath = car_death_dark(carIdx);
+    return 1.0f - (1.0f - fTunnel) * (1.0f - fDeath);
+}
+
 static void chunk_model_matrix(float M[16], const tData *d)
 {
     M[ 0]=d->pointAy[0].fX; M[ 1]=d->pointAy[1].fX; M[ 2]=d->pointAy[2].fX; M[ 3]=0.0f;
@@ -981,7 +991,7 @@ void game_render_hw_draw_car(GameRendererHardware       *r,
             vertBuf, mesh->indexBuf, mesh->atlas,
             0, mesh->bodyIndexCount, mvp, shine, Mcar_chunk);
         scene_render_gpu_set_last_car_dark(scene,
-            car_tunnel_dark(carIdx, section_cover(chunk)));
+            car_dark(carIdx, car_tunnel_dark(carIdx, section_cover(chunk))));
 
         /* Shadow: use physical pose (no camera lean offsets) so shadow corners
          * stay exactly on the road surface.  adjPose tilts the quad slightly
@@ -1041,7 +1051,7 @@ void game_render_hw_draw_car(GameRendererHardware       *r,
         scene_render_gpu_queue_car_draw(scene,
             vertBuf, mesh->indexBuf, mesh->atlas,
             0, mesh->bodyIndexCount, mvp, shine, M);
-        scene_render_gpu_set_last_car_dark(scene, car_tunnel_dark(carIdx, 0.0f));   /* airborne: out of tunnels */
+        scene_render_gpu_set_last_car_dark(scene, car_dark(carIdx, car_tunnel_dark(carIdx, 0.0f)));   /* airborne: out of tunnels */
 
         /* Shadow: replicate car.c:1339-1431's full branch choice for this
          * car's own airborne shadow (3 cases, matching SW exactly):

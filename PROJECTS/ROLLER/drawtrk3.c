@@ -3302,6 +3302,7 @@ void DrawTrack3(uint8 *pScrPtr, int iChaseCamIdx, int iCarIdx,
     goto LABEL_356;
   }
 LABEL_357:
+  car_fade_update();                            // FAT3D: destroyed cars fading out (car.c)
   iCarIndex = 0;                                // Third phase: Process car objects for rendering
   if (numcars > 0) {
     iCarArrayIndex = 0;
@@ -3332,6 +3333,17 @@ LABEL_357:
       ++iCarIndex;
       ++iCarArrayIndex;
     } while (iCarIndex < numcars);
+  }
+  // FAT3D: destroyed cars' fire fading out (after the cars, so a full queue drops these first)
+  if (game_render_particles_fade(g_pGameRenderer)) {
+    for (int iFadeCar = 0; iFadeCar < numcars; iFadeCar++) {
+      float fFadeDepth;
+      if (car_fade_depth(iFadeCar, &fFadeDepth)) {   // queued as car + MAX_CARS
+        GameRenderCarPose fadePose = { .position = Car[iFadeCar].pos };
+        GameRenderCarOptions fadeOptions = { .anim_frame = 0, .color_remap = NULL };
+        render_queue_3d_add_car(pRenderQueue3D, iFadeCar + MAX_CARS, fFadeDepth, &fadePose, &fadeOptions);
+      }
+    }
   }
   iCarsRenderedCount = 0;                       // Fourth phase: Count visible cars and determine names display
   iCarLoopIndex = 0;
@@ -3605,6 +3617,10 @@ LABEL_393:
             GameRenderCarOptions options;
             const GameRenderCarPose *pCarPose;
             const GameRenderCarOptions *pCarOptions;
+            if (iSectionNum >= MAX_CARS) {
+              DisplayCarSmokeFade(iSectionNum - MAX_CARS);   // FAT3D: a destroyed car's fire fading (car.c)
+              goto LABEL_1271;
+            }
             if (pTypedRenderCommand != NULL && pTypedRenderCommand->kind == RENDER_COMMAND_3D_KIND_CAR) {
               iCarRenderIdx = pTypedRenderCommand->payload.car.car_idx;
               pCarPose = &pTypedRenderCommand->payload.car.pose;

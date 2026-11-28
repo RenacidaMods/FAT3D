@@ -890,6 +890,25 @@ void game_render_set_particle_seed(GameRenderer *renderer, float seed) {
     s_fNextPuffSeed = seed;
 }
 
+/* FAT3D: opacity for the particles that follow (see game_render_set_particle_alpha). */
+static float s_fParticleAlpha = 1.0f;
+
+void game_render_set_particle_alpha(GameRenderer *renderer, float alpha) {
+    (void)renderer;
+    s_fParticleAlpha = alpha < 0.0f ? 0.0f : (alpha > 1.0f ? 1.0f : alpha);
+}
+
+bool game_render_particles_fade(const GameRenderer *renderer) {
+#if defined(IS_WASM)
+    (void)renderer;
+    return false;
+#else
+    if (SnapshotGpuActive() && g_SnapshotConfig.bGpuStockLook)
+        return false;   /* the stock look is ROLLER's renderer without FAT3D's changes */
+    return renderer && renderer->mode == GAME_RENDER_GPU && renderer->gpu && !renderer->splitScreen;
+#endif
+}
+
 void game_render_set_modern_fire(GameRenderer *renderer, bool on) {
 #if defined(IS_WASM)
     (void)renderer; (void)on;
@@ -920,6 +939,7 @@ void game_render_quad_screen(GameRenderer *renderer, tPolyParams *poly,
         float cg = (float)c->byG / 63.0f;
         float cb = (float)c->byB / 63.0f;
         float ca = (poly->iSurfaceType & SURFACE_FLAG_TRANSPARENT) ? 0.5f : 1.0f;
+        ca *= s_fParticleAlpha;   /* FAT3D: a destroyed car's fire fading out */
         float ww = (float)winw, wh = (float)winh;
         float ndcX[4], ndcY[4];
         for (int i = 0; i < 4; i++) {

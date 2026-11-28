@@ -295,6 +295,11 @@ void game_render_set_particle_depth_pervertex(GameRenderer *renderer, const floa
 void game_render_set_particle_seed(GameRenderer *renderer, float seed);
 // FAT3D: "Modern smoke and fire" setting.
 void game_render_set_modern_fire(GameRenderer *renderer, bool on);
+// FAT3D: opacity (0 to 1) for the game_render_quad_screen calls that follow,
+// on the GPU, until set back to 1 (a destroyed car's fire fading out, car.c).
+void game_render_set_particle_alpha(GameRenderer *renderer, float alpha);
+// FAT3D: true if particles can fade: the GPU draws them (one 3D view).
+bool game_render_particles_fade(const GameRenderer *renderer);
 
 // Draw — world-space quad (GPU-ready interface)
 // verts must point to exactly 4 GameRenderVertex entries.
