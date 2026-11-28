@@ -168,8 +168,12 @@ bool hud_hd_text(tBlockHeader *pSheet, int iIdx, char ch, int iX, int iY,
    * the small text (as the 1995 font has), half for the tiny text (which
    * keeps its black cells; the outline just keeps it clear of other pieces). */
   float fOutline = iSet == SET_SMALL ? fSY : bMini ? 0.5f * fSY : 0.0f;
-  if (!Add(iSet, code, iX + l * fSX, iY + t * fSY, iX + (r + 1) * fSX, iY + (b + 1) * fSY,
-           iSet == SET_BIG ? HUD_HD_NO_TINT : byTint, bFace, fOutline))
+  /* The small letters' soft edges make them look slimmer than the hard-edged
+   * 1995 ones (measured: 35-38 against 40 screen pixels), so they are made
+   * 4% wider on each side. */
+  float fWiden = iSet == SET_SMALL ? 0.04f * (r + 1 - l) * fSX : 0.0f;
+  if (!Add(iSet, code, iX + l * fSX - fWiden, iY + t * fSY, iX + (r + 1) * fSX + fWiden,
+           iY + (b + 1) * fSY, iSet == SET_BIG ? HUD_HD_NO_TINT : byTint, bFace, fOutline))
     return false;
   if (bMini)
     BlitSome(pBlock, pPx, iX, iY, fSX, fSY, true, 0, -1);
