@@ -32,6 +32,15 @@ struct MenuRenderer {
 };
 
 #if !defined(IS_WASM)
+/* FAT3D: the GPU menus fade with a black overlay, so the colours they draw
+ * text, boxes and sprite keys with come from the screen's full palette, not
+ * from pal_addr (the software fade's working copy). Screens black pal_addr
+ * when they close and the main menu doesn't restore it when a sub-menu
+ * returns, which left its text black or grey. */
+static const tColor *menu_render_gpu_palette(const tColor *pal) {
+    return (pal && pal == pal_addr) ? palette : pal;
+}
+
 static int menu_render_wants_gpu_assets(MenuRenderer *renderer) {
     return renderer && renderer->gpu &&
            (renderer->mode == MENU_RENDER_GPU ||
@@ -277,7 +286,7 @@ void menu_render_sprite(MenuRenderer *renderer, int slot, int blockIdx,
 #if !defined(IS_WASM)
     if (renderer->mode == MENU_RENDER_GPU && renderer->gpu)
         menu_render_gpu_sprite(renderer->gpu, slot, blockIdx, x, y,
-                               transparentColorIndex, palette);
+                               transparentColorIndex, menu_render_gpu_palette(palette));
     else
 #endif
         menu_render_sw_sprite(renderer->sw, slot, blockIdx, x, y,
@@ -290,7 +299,7 @@ void menu_render_box(MenuRenderer *renderer, int x, int y, int width,
 #if !defined(IS_WASM)
     if (renderer->mode == MENU_RENDER_GPU && renderer->gpu)
         menu_render_gpu_box(renderer->gpu, x, y, width, height,
-                            colorIndex, palette);
+                            colorIndex, menu_render_gpu_palette(palette));
     else
 #endif
         menu_render_sw_box(renderer->sw, x, y, width, height,
@@ -303,7 +312,7 @@ void menu_render_fill(MenuRenderer *renderer, int x, int y, int width,
 #if !defined(IS_WASM)
     if (renderer->mode == MENU_RENDER_GPU && renderer->gpu)
         menu_render_gpu_fill(renderer->gpu, x, y, width, height,
-                             colorIndex, palette);
+                             colorIndex, menu_render_gpu_palette(palette));
     else
 #endif
         menu_render_sw_fill(renderer->sw, x, y, width, height,
@@ -345,7 +354,7 @@ void menu_render_text(MenuRenderer *renderer, int fontSlot, const char *text,
     if (renderer->mode == MENU_RENDER_GPU && renderer->gpu)
         menu_render_gpu_text(renderer->gpu, fontSlot, text, mappingTable,
                              charVOffsets, x, y, colorReplace, alignment,
-                             palette);
+                             menu_render_gpu_palette(palette));
     else
 #endif
         menu_render_sw_text(renderer->sw, fontSlot, text, mappingTable,
@@ -364,7 +373,7 @@ void menu_render_scaled_text(MenuRenderer *renderer, int fontSlot,
     if (renderer->mode == MENU_RENDER_GPU && renderer->gpu)
         menu_render_gpu_scaled_text(renderer->gpu, fontSlot, text, mappingTable,
                                     charVOffsets, x, y, colorReplace, alignment,
-                                    clipLeft, clipRight, palette);
+                                    clipLeft, clipRight, menu_render_gpu_palette(palette));
     else
 #endif
         menu_render_sw_scaled_text(renderer->sw, fontSlot, text, mappingTable,
