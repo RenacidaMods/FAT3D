@@ -1,0 +1,9 @@
+Clouds (008.png to 012.png)
+
+"Clouds with Transparency" by WickedInsignia
+https://opengameart.org/content/clouds-with-transparency
+Licence: CC0 1.0 (public domain). Credit isn't required, but it's deserved.
+
+Recoloured from grey mist to sunlit white and fitted into 256x256 tiles by
+tools/make_cc0_clouds.py in the FAT3D source. These are not the game's own
+art: they replace the game's cloud tiles when HD Textures is on.
