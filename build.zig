@@ -164,6 +164,7 @@ pub fn build(b: *std.Build) void {
             "PROJECTS/ROLLER/plans.c",
             "PROJECTS/ROLLER/platform_log.c",
             "PROJECTS/ROLLER/phone_ui.c",
+            "PROJECTS/ROLLER/picture_text.c",
             "PROJECTS/ROLLER/png_writer.c",
             "PROJECTS/ROLLER/polyf.c",
             "PROJECTS/ROLLER/polytex.c",

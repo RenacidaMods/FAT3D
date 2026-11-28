@@ -1,4 +1,5 @@
 #include "func3.h"
+#include "picture_text.h" /* FAT3D: modern font on picture screens */
 #include "3d.h"
 #include "sound.h"
 #include "frontend.h"
@@ -766,6 +767,7 @@ void RaceResultEnter(void)
     uiScreenSize = 64000;
   byRemainder = uiScreenSize;
   uiDwordCount = uiScreenSize >> 2;
+  picture_text_begin(); /* FAT3D: modern letters listed from here (picture_text.h) */
   memcpy(scrbuf, front_vga[2], 4 * uiDwordCount);
   memcpy(&pbyScreenBuffer[4 * uiDwordCount], &pResultBitmap->iWidth + uiDwordCount, byRemainder & 3);
 
@@ -923,6 +925,7 @@ int RaceResultUpdate(void)
 
 void RaceResultExit(void)
 {
+  picture_text_end(); /* FAT3D */
   if (!iRaceResultScreenActive)
     return;
   if (fade_palette_active())
@@ -1099,6 +1102,7 @@ void TimeTrialsEnter(int iDriverIdx)
     uiScreenSize = 64000;
   byRemainder = uiScreenSize;
   uiDwordCount = uiScreenSize >> 2;
+  picture_text_begin(); /* FAT3D: modern letters listed from here (picture_text.h) */
   memcpy(scrbuf, front_vga[3], 4 * uiDwordCount);
   memcpy(&pbyScreenBuffer[4 * uiDwordCount], &pResultBitmap->iWidth + uiDwordCount, byRemainder & 3);
 
@@ -1315,6 +1319,7 @@ int TimeTrialsUpdate(void)
 
 void TimeTrialsExit(void)
 {
+  picture_text_end(); /* FAT3D */
   if (!iTimeTrialsScreenActive)
     return;
   if (fade_palette_active())
@@ -1487,6 +1492,7 @@ void ChampionshipStandingsEnter(void)
     uiScreenSize = 64000;
   byRemainder = uiScreenSize;
   uiDwordCount = uiScreenSize >> 2;
+  picture_text_begin(); /* FAT3D: modern letters listed from here (picture_text.h) */
   memcpy(scrbuf, front_vga[3], 4 * uiDwordCount);
   memcpy(&pbyScreenBuffer[4 * uiDwordCount], &pResultBitmap->iWidth + uiDwordCount, byRemainder & 3);
 
@@ -1647,6 +1653,7 @@ int ChampionshipStandingsUpdate(void)
 
 void ChampionshipStandingsExit(void)
 {
+  picture_text_end(); /* FAT3D */
   if (!iChampionshipStandingsScreenActive)
     return;
   if (fade_palette_active())
@@ -1726,6 +1733,7 @@ void TeamStandingsEnter(void)
     uiBufSize = 64000;
   uiBufSizeLow = uiBufSize;
   uiDWordCount = uiBufSize >> 2;
+  picture_text_begin(); /* FAT3D: modern letters listed from here (picture_text.h) */
   memcpy(scrbuf, front_vga[3], 4 * uiDWordCount);
   memcpy(&pScrBuf[4 * uiDWordCount], &pResultImage->iWidth + uiDWordCount, uiBufSizeLow & 3);
 
@@ -1914,6 +1922,7 @@ int TeamStandingsUpdate(void)
 
 void TeamStandingsExit(void)
 {
+  picture_text_end(); /* FAT3D */
   if (!iTeamStandingsScreenActive)
     return;
   if (fade_palette_active())
@@ -1961,6 +1970,7 @@ static void ShowLapRecordsDrawPage(int iFirstRecordIdx, int iLastRecordIdx)
     uiMemSize = 64000;
   byMemSize = uiMemSize;
   uiDwordCount = uiMemSize >> 2;
+  picture_text_begin(); /* FAT3D: modern letters listed from here (picture_text.h) */
   memcpy(scrbuf, front_vga[2], 4 * uiDwordCount);
   memcpy(&pScrBuf[4 * uiDwordCount], &pBlockHeader->iWidth + uiDwordCount, byMemSize & 3);
 
@@ -2141,6 +2151,7 @@ int ShowLapRecordsUpdate(void)
 
 void ShowLapRecordsExit(void)
 {
+  picture_text_end(); /* FAT3D */
   if (!iLapRecordsScreenActive)
     return;
   if (fade_palette_active())
@@ -4452,6 +4463,7 @@ void ResultRoundUpEnter(void)
     uiBufferSize = 64000;
   byBufferRemainder = uiBufferSize;
   uiDwordCopyCount = uiBufferSize >> 2;
+  picture_text_begin(); /* FAT3D: modern letters listed from here (picture_text.h) */
   memcpy(scrbuf, front_vga[2], 4 * uiDwordCopyCount);
   memcpy(&pbyScreenBuffer[4 * uiDwordCopyCount], &pBackgroundImage->iWidth + uiDwordCopyCount, byBufferRemainder & 3);
   front_text(front_vga[1], &language_buffer[2560], font4_ascii, font4_offsets, 320, 8, 0x8Fu, 1u);// Display race winner information
@@ -4615,6 +4627,7 @@ int ResultRoundUpUpdate(void)
 
 void ResultRoundUpExit(void)
 {
+  picture_text_end(); /* FAT3D */
   if (!iResultRoundUpScreenActive)
     return;
   if (fade_palette_active())
@@ -4892,6 +4905,7 @@ static void ChampionshipOverStart(void)
     uiBufferSize = 64000;
   byBufferSizeRemainder = uiBufferSize;
   uiDwordCopyCount = uiBufferSize >> 2;
+  picture_text_begin(); /* FAT3D: modern letters listed from here (picture_text.h) */
   memcpy(scrbuf, title_vga, 4 * uiDwordCopyCount);
   memcpy(&pbyScreenBuffer[4 * uiDwordCopyCount], &pszTitleImageData[4 * uiDwordCopyCount], byBufferSizeRemainder & 3);
   if (iBestPos)                                     // Display different messages based on championship position
@@ -5062,6 +5076,7 @@ int ChampionshipOverUpdate(void)
 
 void ChampionshipOverExit(void)
 {
+  picture_text_end(); /* FAT3D */
   switch (eChampionshipOverPhaseCurrent) {
     case eCHAMPIONSHIP_OVER_PHASE_CHAMPIONSHIP_WINNER:
       ChampionshipWinnerExit();
@@ -5289,6 +5304,7 @@ void NetworkFuckedEnter(void)
     uiBufferSize = 64000;
   byBufferSizeRemainder = uiBufferSize;
   uiDwordCopyCount = uiBufferSize >> 2;
+  picture_text_begin(); /* FAT3D: modern letters listed from here (picture_text.h) */
   memcpy(scrbuf, title_vga, 4 * uiDwordCopyCount);// Copy title image to screen buffer (optimized 32-bit copy + remainder)
   memcpy(&pbyScreenBuffer[4 * uiDwordCopyCount], &pszTitleImageData[4 * uiDwordCopyCount], byBufferSizeRemainder & 3);
   if (network_buggered == 666)                // Check if this is a data loss error (network_buggered == 666)
@@ -5368,6 +5384,7 @@ int NetworkFuckedUpdate(void)
 
 void NetworkFuckedExit(void)
 {
+  picture_text_end(); /* FAT3D */
   NetworkFuckedCleanupScreen();
   iNetworkFuckedActive = 0;
   iNetworkFuckedBroadcastAfterFade = 0;
@@ -5435,6 +5452,7 @@ void NoCdEnter(void)
   uiRemainderBytes = uiScreenTotalBytes;
   uiAlignedCopySize = uiScreenTotalBytes >> 2;
 
+  picture_text_begin(); /* FAT3D: modern letters listed from here (picture_text.h) */
   memcpy(scrbuf, title_vga, 4 * uiAlignedCopySize);
   memcpy(&pScrBuf[4 * uiAlignedCopySize], &pTitleVga[4 * uiAlignedCopySize], uiRemainderBytes & 3);
 
@@ -5472,6 +5490,7 @@ int NoCdUpdate(void)
 
 void NoCdExit(void)
 {
+  picture_text_end(); /* FAT3D */
   NoCdCleanupScreen();
   iNoCdActive = 0;
 }
@@ -5638,6 +5657,12 @@ void front_text(
   int iCurrX = iX;
   int iCurrY = iY;
   const char *p = szText;
+
+  /* FAT3D: on picture screens, the modern menu font's letters are listed
+   * instead of drawn (see picture_text.h). */
+  if (picture_text_capture(pFont, szText, mappingTable, pCharVOffsets, iX, iY,
+                           byColorReplace, iAlignment))
+    return;
 
   // Precompute text width for alignment
   if (iAlignment == 1 || iAlignment == 2) {

@@ -49,6 +49,15 @@ void menu_render_gpu_box(MenuRendererGPU *renderer, int x, int y, int width,
 void menu_render_gpu_fill(MenuRendererGPU *renderer, int x, int y, int width,
                           int height, uint8 colorIndex, const tColor *palette);
 
+/* FAT3D: modern menu font. font_ready: the setting is on and the letters
+ * loaded. font_char: the modern letter for character c of a 1995 font (bold:
+ * the big condensed set), or 0 to keep the 1995 one. present_picture: shows a
+ * 640x400 indexed picture with the letters picture_text listed on top. */
+bool menu_render_gpu_font_ready(MenuRendererGPU *renderer);
+char menu_render_gpu_font_char(bool bBold, const char *mappingTable, char c);
+bool menu_render_gpu_present_picture(MenuRendererGPU *renderer, const uint8 *indexed,
+                                     const tColor *palette);
+
 // Fade system
 void menu_render_gpu_begin_fade(MenuRendererGPU *renderer, int direction, int durationFrames);
 int menu_render_gpu_fade_active(MenuRendererGPU *renderer);

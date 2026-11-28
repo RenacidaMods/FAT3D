@@ -4,6 +4,7 @@
 #include "3d.h"
 #include "roller.h"   /* g_bHDTextures */
 #include "snapshot.h" /* FAT3D: GPU menu snapshots */
+#include "picture_text.h" /* FAT3D: modern font on 640x400 picture screens */
 #include "sound.h"
 #include "phone_ui.h"
 #include "touch_ui.h"
@@ -165,8 +166,34 @@ int menu_render_load_blocks(MenuRenderer *renderer, int slot,
     return 0;
 }
 
+int menu_render_picture_ready(MenuRenderer *renderer) {
+#if defined(IS_WASM)
+    (void)renderer;
+    return 0;
+#else
+    return renderer && renderer->gpu &&
+           (renderer->mode == MENU_RENDER_GPU || renderer->pendingMode == MENU_RENDER_GPU) &&
+           menu_render_gpu_font_ready(renderer->gpu);
+#endif
+}
+
+int menu_render_present_picture(MenuRenderer *renderer, const uint8 *indexed,
+                                const tColor *palette) {
+#if defined(IS_WASM)
+    (void)renderer; (void)indexed; (void)palette;
+    return 0;
+#else
+    if (!renderer || !renderer->gpu ||
+        (renderer->mode != MENU_RENDER_GPU && renderer->pendingMode != MENU_RENDER_GPU))
+        return 0;
+    return menu_render_gpu_present_picture(renderer->gpu, indexed, palette) ? 1 : 0;
+#endif
+}
+
 void menu_render_begin_frame(MenuRenderer *renderer) {
     if (!renderer) return;
+    /* FAT3D: a menu frame means no picture screen is up any more. */
+    picture_text_end();
 #if defined(IS_WASM)
     renderer->mode = MENU_RENDER_SOFTWARE;
     renderer->pendingMode = MENU_RENDER_SOFTWARE;

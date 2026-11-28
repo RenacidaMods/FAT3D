@@ -9,6 +9,8 @@ Three sets share one atlas:
   0  narrow core   for the plain menu font (font1: menu lists, names, tables)
   1  wide core     for the big outlined font (font2: headings, options)
   2  wide outline  set 1 grown by OUTLINE pixels, drawn black under it
+  3  bold narrow   for the big condensed fonts (font4, font5: championship
+                   over, race round-up), laid out a line at a time
 
 Usage: python tools/make_menu_font.py   (run from src; needs Pillow)
 Martian Mono is under the SIL Open Font License 1.1: tools/fonts/martianmono/OFL.txt
@@ -21,6 +23,7 @@ TTF = os.path.join(HERE, "fonts", "martianmono", "MartianMono-Variable.ttf")
 OUT = os.path.join(HERE, "..", "PROJECTS", "ROLLER", "menu_font_hd.h")
 NARROW = [500, 75]        # weight 500 (Medium), width 75 (narrowest), chosen from mock-ups
 WIDE = [600, 112]         # the big outlined font is wide and bold
+BOLD = [700, 75]          # the big condensed fonts are bold and narrow
 CAP = 64                  # height of a capital H in atlas pixels
 OUTLINE = 4               # outline in atlas pixels: about 1 original pixel on the big font
 MARGIN = 8                # clear border round each letter, so filtering and mipmaps stay clean
@@ -64,8 +67,8 @@ def advance(f):
 
 
 def main():
-    narrow, wide = make_font(NARROW), make_font(WIDE)
-    sets = [(0, narrow, 0), (1, wide, 0), (2, wide, OUTLINE)]
+    narrow, wide, bold = make_font(NARROW), make_font(WIDE), make_font(BOLD)
+    sets = [(0, narrow, 0), (1, wide, 0), (2, wide, OUTLINE), (3, bold, 0)]
     cells, x, y, row_h = [], 0, 0, 0
     for var, f, grow in sets:
         for ch in CHARS:
@@ -98,9 +101,10 @@ def main():
          "#define MENU_FONT_HD_NARROW 0     /* weight %d, width %d: plain menu font */" % tuple(NARROW),
          "#define MENU_FONT_HD_WIDE 1       /* weight %d, width %d: big outlined font */" % tuple(WIDE),
          "#define MENU_FONT_HD_WIDE_OUTLINE 2",
-         "#define MENU_FONT_HD_SETS 3",
-         "static const short menu_font_hd_advance[MENU_FONT_HD_SETS] = {%d, %d, %d};"
-         % (advance(narrow), advance(wide), advance(wide)), "",
+         "#define MENU_FONT_HD_BOLD 3       /* weight %d, width %d: big condensed fonts */" % tuple(BOLD),
+         "#define MENU_FONT_HD_SETS 4",
+         "static const short menu_font_hd_advance[MENU_FONT_HD_SETS] = {%d, %d, %d, %d};"
+         % (advance(narrow), advance(wide), advance(wide), advance(bold)), "",
          "/* set, character; ax, ay: top-left of the ink in the atlas (the margin is",
          " * round it); x0, y0, x1, y1: the ink box from the pen position and baseline",
          " * (y down). */",

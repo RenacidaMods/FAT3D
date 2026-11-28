@@ -13,6 +13,7 @@
 #include <SDL3_image/SDL_image.h>  /* IMG_Load -- HD menu backgrounds */
 #include "menu_font_hd.h"          /* FAT3D: "Modern menu font" letters */
 #include "snapshot.h"              /* FAT3D: GPU menu snapshots */
+#include "picture_text.h"          /* FAT3D: modern font on 640x400 picture screens */
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
@@ -164,6 +165,11 @@ struct MenuRendererGPU {
      * texture instead of a swapchain and are read back. */
     SDL_GPUTexture *offscreen;
     Uint32 offscreenW, offscreenH;
+
+    /* FAT3D: screens drawn as one 640x400 picture, shown with the modern
+     * font on top (see picture_text.h). */
+    SDL_GPUTexture *picture;
+    SDL_GPUTransferBuffer *pictureTransfer;
 
 };
 
@@ -737,6 +743,8 @@ void menu_render_gpu_destroy(MenuRendererGPU *r)
     if (r->blackTexture) SDL_ReleaseGPUTexture(r->device, r->blackTexture);
     if (r->fontHD) SDL_ReleaseGPUTexture(r->device, r->fontHD);
     if (r->offscreen) SDL_ReleaseGPUTexture(r->device, r->offscreen);
+    if (r->picture) SDL_ReleaseGPUTexture(r->device, r->picture);
+    if (r->pictureTransfer) SDL_ReleaseGPUTransferBuffer(r->device, r->pictureTransfer);
     FreeMeshPreview(r->device, &r->carMesh, r->whiteTexture);
     FreeMeshPreview(r->device, &r->trackMesh, r->whiteTexture);
     if (r->whiteTexture) SDL_ReleaseGPUTexture(r->device, r->whiteTexture);
@@ -1194,20 +1202,25 @@ void menu_render_gpu_fill(MenuRendererGPU *r, int x, int y, int width,
 static short s_fontHDIndex[MENU_FONT_HD_SETS][128];
 static bool s_fontHDIndexBuilt;
 
-static bool FontHDReady(MenuRendererGPU *r)
+static void FontHDBuildIndex(void)
 {
-    if (!g_bModernMenuFont) return false;
+    if (s_fontHDIndexBuilt) return;
+    memset(s_fontHDIndex, -1, sizeof(s_fontHDIndex));
+    for (int i = 0; i < MENU_FONT_HD_GLYPH_COUNT; i++) {
+        const MenuFontHDGlyph *hg = &menu_font_hd_glyphs[i];
+        if (hg->set < MENU_FONT_HD_SETS)
+            s_fontHDIndex[hg->set][(unsigned char)hg->ch & 127] = (short)i;
+    }
+    s_fontHDIndexBuilt = true;
+}
+
+/* The letters, loaded once (whatever the setting: picture screens drawn
+ * with the setting on keep their modern letters until they close). */
+static bool FontHDLoad(MenuRendererGPU *r)
+{
     if (!r->fontHD && !r->fontHDTried) {
         r->fontHDTried = true;
-        if (!s_fontHDIndexBuilt) {
-            memset(s_fontHDIndex, -1, sizeof(s_fontHDIndex));
-            for (int i = 0; i < MENU_FONT_HD_GLYPH_COUNT; i++) {
-                const MenuFontHDGlyph *hg = &menu_font_hd_glyphs[i];
-                if (hg->set < MENU_FONT_HD_SETS)
-                    s_fontHDIndex[hg->set][(unsigned char)hg->ch & 127] = (short)i;
-            }
-            s_fontHDIndexBuilt = true;
-        }
+        FontHDBuildIndex();
         SDL_IOStream *io = SDL_IOFromConstMem(menu_font_hd_png, menu_font_hd_png_size);
         SDL_Surface *loaded = io ? IMG_Load_IO(io, true) : NULL;
         SDL_Surface *rgba = loaded ? SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_RGBA32) : NULL;
@@ -1231,6 +1244,16 @@ static bool FontHDReady(MenuRendererGPU *r)
     return r->fontHD != NULL;
 }
 
+static bool FontHDReady(MenuRendererGPU *r)
+{
+    return g_bModernMenuFont && FontHDLoad(r);
+}
+
+bool menu_render_gpu_font_ready(MenuRendererGPU *r)
+{
+    return r && FontHDReady(r);
+}
+
 /* The modern letter (from letter set `set`) for one character of menu text,
  * or NULL to keep the 1995 glyph. The 1995 fonts have capitals only, so a
  * small letter that maps to the same glyph as its capital is drawn as the
@@ -1238,10 +1261,18 @@ static bool FontHDReady(MenuRendererGPU *r)
 static const MenuFontHDGlyph *FontHDGlyph(int set, const char *mappingTable, char c)
 {
     unsigned char u = (unsigned char)c;
-    if (u >= 'a' && u <= 'z' && mappingTable[u] == mappingTable[u - 32])
+    if (u >= 'a' && u <= 'z' && mappingTable && mappingTable[u] == mappingTable[u - 32])
         u = (unsigned char)(u - 32);
     if (u >= 128 || s_fontHDIndex[set][u] < 0) return NULL;
     return &menu_font_hd_glyphs[s_fontHDIndex[set][u]];
+}
+
+char menu_render_gpu_font_char(bool bBold, const char *mappingTable, char c)
+{
+    FontHDBuildIndex();
+    const MenuFontHDGlyph *hd = FontHDGlyph(bBold ? MENU_FONT_HD_BOLD : MENU_FONT_HD_NARROW,
+                                            mappingTable, c);
+    return hd ? hd->ch : 0;
 }
 
 /* Capital height and baseline of a 1995 font, from its H (in glyph pixels;
@@ -1273,9 +1304,24 @@ static void FontHDEmit(MenuRendererGPU *r, const MenuFontHDGlyph *hd, float inkX
     float u1 = ((float)hd->ax + inkW + M) / (float)r->fontHDW;
     float v1 = ((float)hd->ay + inkH + M) / (float)r->fontHDH;
 
+    int before = r->vertexCount;
     EmitQuad(r, inkX - M * sx, baseY + ((float)hd->y0 - M) * sy,
              (inkW + 2.0f * M) * sx, (inkH + 2.0f * M) * sy, u0, v0, u1, v1);
-    if (r->vertexCount == 0 || r->drawCommandCount >= MAX_DRAW_COMMANDS) return;
+    if (r->vertexCount == before) return;          /* no room for the quad */
+    if (r->drawCommandCount > 0) {
+        /* Same texture, layer and tint as the draw just before (and its
+         * quads end where this one starts): add the letter to that draw. */
+        DrawCommand *prev = &r->drawCommands[r->drawCommandCount - 1];
+        if (prev->texture == r->fontHD && prev->smooth && prev->layer == r->currentLayer &&
+            prev->vertexOffset + prev->vertexCount == before &&
+            prev->uniforms.transparentR < -1.5f &&
+            prev->uniforms.replaceToR == cr && prev->uniforms.replaceToG == cg &&
+            prev->uniforms.replaceToB == cb) {
+            prev->vertexCount += 6;
+            return;
+        }
+    }
+    if (r->drawCommandCount >= MAX_DRAW_COMMANDS) return;
     DrawCommand *cmd = &r->drawCommands[r->drawCommandCount++];
     cmd->texture = r->fontHD;
     cmd->vertexOffset = r->vertexCount - 6;
@@ -1526,6 +1572,123 @@ void menu_render_gpu_scaled_text(MenuRendererGPU *r, int fontSlot, const char *t
 //---------------------------------------------------------------------------
 // Fade system
 //---------------------------------------------------------------------------
+
+//---------------------------------------------------------------------------
+// FAT3D: screens drawn as one 640x400 picture (results tables and the like),
+// shown with the modern font on top. See picture_text.h.
+//---------------------------------------------------------------------------
+
+/* One bold line (font4 / font5): evenly spaced modern letters, aligned like
+ * the original line and squeezed only if longer than it. */
+static void PictureBoldLine(MenuRendererGPU *r, const PictureTextGlyph *g, int n, const tColor *pal)
+{
+    float s = (float)g->nCap / (float)MENU_FONT_HD_CAP;
+    float adv = (float)menu_font_hd_advance[MENU_FONT_HD_BOLD] * s;
+    float w = adv * (float)n;
+    float limit = (float)g->nLineW;
+    float k = (w > limit && w > 0.0f) ? limit / w : 1.0f;
+    float pen = (float)g->nLineX;
+    if (g->byAlign == 1) pen -= w * k * 0.5f;
+    else if (g->byAlign == 2) pen -= w * k;
+    for (int i = 0; i < n; i++, pen += adv * k) {
+        const MenuFontHDGlyph *hd = (g[i].ch == ' ') ? NULL
+            : FontHDGlyph(MENU_FONT_HD_BOLD, NULL, g[i].ch);
+        if (!hd) continue;
+        float cr, cg, cb;
+        FontHDColour(pal, g[i].byColour, &cr, &cg, &cb);
+        /* centred in its advance, like a monospaced font sets it */
+        float inkW = (float)(hd->x1 - hd->x0);
+        float x = pen + (adv - inkW * s) * 0.5f * k;
+        FontHDEmit(r, hd, x, (float)g->nBaseY, s * k, s, cr, cg, cb);
+    }
+}
+
+bool menu_render_gpu_present_picture(MenuRendererGPU *r, const uint8 *indexed, const tColor *pal)
+{
+    if (!r || !indexed || !pal) return false;
+    const Uint32 W = MENU_WIDTH, H = MENU_HEIGHT;
+    if (!r->picture) {
+        SDL_GPUTextureCreateInfo ti = {0};
+        ti.type = SDL_GPU_TEXTURETYPE_2D;
+        ti.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        ti.width = W;
+        ti.height = H;
+        ti.layer_count_or_depth = 1;
+        ti.num_levels = 1;
+        ti.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        r->picture = SDL_CreateGPUTexture(r->device, &ti);
+    }
+    if (!r->pictureTransfer) {
+        SDL_GPUTransferBufferCreateInfo tbi = {0};
+        tbi.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        tbi.size = W * H * 4u;
+        r->pictureTransfer = SDL_CreateGPUTransferBuffer(r->device, &tbi);
+    }
+    if (!r->picture || !r->pictureTransfer) return false;
+
+    /* The picture screens fade with the palette, not with the menu fade. */
+    float fadeAlpha = r->fadeAlpha;
+    int fadeActive = r->fadeActive;
+    r->fadeAlpha = 0.0f;
+    r->fadeActive = 0;
+
+    menu_render_gpu_begin_frame(r);
+    if (r->cmdBuf) {
+        uint8 *px = SDL_MapGPUTransferBuffer(r->device, r->pictureTransfer, true);
+        if (px) {
+            for (Uint32 i = 0; i < W * H; i++) {
+                const tColor *c = &pal[indexed[i]];
+                px[i * 4 + 0] = (uint8)((c->byR * 255) / 63);
+                px[i * 4 + 1] = (uint8)((c->byG * 255) / 63);
+                px[i * 4 + 2] = (uint8)((c->byB * 255) / 63);
+                px[i * 4 + 3] = 255;
+            }
+            SDL_UnmapGPUTransferBuffer(r->device, r->pictureTransfer);
+            SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(r->cmdBuf);
+            SDL_GPUTextureTransferInfo src = { .transfer_buffer = r->pictureTransfer };
+            SDL_GPUTextureRegion dst = { .texture = r->picture, .w = W, .h = H, .d = 1 };
+            SDL_UploadToGPUTexture(cp, &src, &dst, true);
+            SDL_EndGPUCopyPass(cp);
+        }
+        EmitQuad(r, 0, 0, (float)W, (float)H, 0, 0, 1, 1);
+        RecordDraw(r, r->picture, 1.0f, -1, NULL);
+
+        const PictureTextGlyph *g = picture_text_glyphs();
+        int n = picture_text_count();
+        if (n > 0 && FontHDLoad(r)) {
+            for (int i = 0; i < n; ) {
+                if (g[i].byKind == PICTURE_TEXT_BOLD) {
+                    int j = i + 1;
+                    while (j < n && g[j].nLine == g[i].nLine) j++;
+                    PictureBoldLine(r, &g[i], j - i, pal);
+                    i = j;
+                    continue;
+                }
+                /* The plain font: one letter in its old block, as in the menus. */
+                const MenuFontHDGlyph *hd = FontHDGlyph(MENU_FONT_HD_NARROW, NULL, g[i].ch);
+                if (hd) {
+                    float s = (float)g[i].nCap / (float)MENU_FONT_HD_CAP;
+                    float inkW = (float)(hd->x1 - hd->x0);
+                    float sx = s;
+                    if (inkW * sx > (float)g[i].nCellW && inkW > 0.0f)
+                        sx = (float)g[i].nCellW / inkW;
+                    float cx = (g[i].nInkR >= g[i].nInkL)
+                        ? (float)g[i].nCellX + (float)(g[i].nInkL + g[i].nInkR + 1) * 0.5f
+                        : (float)g[i].nCellX + (float)g[i].nCellW * 0.5f;
+                    float cr, cg, cb;
+                    FontHDColour(pal, g[i].byColour, &cr, &cg, &cb);
+                    FontHDEmit(r, hd, cx - inkW * 0.5f * sx, (float)g[i].nBaseY, sx, s, cr, cg, cb);
+                }
+                i++;
+            }
+        }
+    }
+    menu_render_gpu_end_frame(r);
+
+    r->fadeAlpha = fadeAlpha;
+    r->fadeActive = fadeActive;
+    return true;
+}
 
 void menu_render_gpu_begin_fade(MenuRendererGPU *r, int direction, int durationFrames)
 {

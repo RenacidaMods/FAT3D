@@ -51,6 +51,14 @@ void menu_render_box(MenuRenderer *renderer, int x, int y, int width,
 void menu_render_fill(MenuRenderer *renderer, int x, int y, int width,
                       int height, uint8 colorIndex, const tColor *palette);
 
+/* FAT3D: screens drawn as one 640x400 picture with the modern menu font
+ * (see picture_text.h). picture_ready: GPU menus in use and the modern font
+ * on and loaded. present_picture: shows the picture through the GPU menu
+ * renderer with picture_text's letters on top; 0 if the GPU menus are off. */
+int menu_render_picture_ready(MenuRenderer *renderer);
+int menu_render_present_picture(MenuRenderer *renderer, const uint8 *indexed,
+                                const tColor *palette);
+
 // Fade system
 void menu_render_begin_fade(MenuRenderer *renderer, int direction, int durationFrames);
 int menu_render_fade_active(MenuRenderer *renderer);
