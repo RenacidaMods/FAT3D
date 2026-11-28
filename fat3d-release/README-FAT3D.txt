@@ -14,6 +14,7 @@ Your settings and saves stay in that folder, so it won't touch any other copy of
 
 WHAT'S DIFFERENT
 
+- Smooth textures from the start (16x anisotropic filtering).
 - Sharper picture: render scale up to your screen's own resolution (Screen, 4x and 5x).
 - Sun shading on the track, walls, buildings, signs and cars.
 - Real car shadows, cast from the sun.

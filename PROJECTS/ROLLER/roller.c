@@ -140,9 +140,9 @@ bool g_bNoclip = false;
 bool g_bShowCarOnExplosion = false;
 bool g_bBrazilianMayte = false;
 bool g_bFreeCamera = false;
-int   g_iTextureFilter   = 0;
+int   g_iTextureFilter   = 2;     /* FAT3D 0.1: anisotropic (0=nearest, 1=bilinear, 2=anisotropic) */
 int   g_iAnisotropyLevel = 3;     /* default 16x */
-bool  g_bTrilinear       = false;
+bool  g_bTrilinear       = true;  /* FAT3D 0.1: smooth between mipmap levels */
 bool  g_bDisableMipmaps  = false;
 float g_fLodBias         = 0.0f;
 float g_fRenderScale     = 1.0f;

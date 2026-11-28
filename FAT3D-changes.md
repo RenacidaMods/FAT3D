@@ -20,6 +20,7 @@ All the lighting and effects below are **GPU renderer only**. The original softw
 | --- | --- | --- |
 | HD texture packs | HD Textures (next race) (`HDTextures`) | On (from 0.1) |
 | Texture dump for upscaling | Dump Textures as PNG | Off |
+| Smooth textures | Texture filter (`TextureFilter`, `AnisotropyLevel`, `Trilinear`) | Anisotropic 16x with trilinear, from 0.1 (ROLLER: nearest pixel) |
 | Render scale 4x, 5x and Screen | Render scale (`RenderScale`) | 1x |
 | Ambient occlusion | Ambient occlusion (`AmbientOcclusion`, `AORadius`, `AOStrength`) | Off, radius 400, strength 100% |
 | Sky gradient (with HD clouds only) | Sky gradient (`SkyGradient`) | 100% (0% = original flat sky) |
