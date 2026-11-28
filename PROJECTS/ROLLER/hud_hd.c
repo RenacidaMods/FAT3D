@@ -82,7 +82,7 @@ static void Cover(float fX0, float fY0, float fX1, float fY1)
 }
 
 static bool Add(int iSet, char code, float fX0, float fY0, float fX1, float fY1,
-                unsigned short uiTint)
+                unsigned short uiTint, bool bFaceFit, float fOutline)
 {
   if (s_iCount >= HUD_HD_MAX || fX1 <= fX0 || fY1 <= fY0) return false;
   int iGlyph = scene_render_gpu_hud_glyph(iSet, code);
@@ -95,6 +95,8 @@ static bool Add(int iSet, char code, float fX0, float fY0, float fX1, float fY1,
   pItem->nGlyph = (short)iGlyph;
   pItem->uiTint = uiTint;
   pItem->byLayer = (uint8)s_iLayer;
+  pItem->byFaceFit = bFaceFit ? 1 : 0;
+  pItem->fOutline = fOutline;
   return true;
 }
 
@@ -156,11 +158,18 @@ bool hud_hd_text(tBlockHeader *pSheet, int iIdx, char ch, int iX, int iY,
   const uint8 *pPx = (const uint8 *)pSheet + pBlock->iDataOffset;
   int l, t, r, b;
   /* The tiny font is white letters on black cells: the letter is replaced,
-   * the cell stays. */
+   * the cell stays. The tiny and small fonts are fitted by their white face,
+   * so each modern letter fills the 1995 letter's face (they are wide and
+   * nearly touch) with its outline round it; the zoom font by its whole ink. */
   bool bMini = iSet == SET_MINI;
-  if (!Ink(pBlock, pPx, bMini, 0, pBlock->iHeight - 1, &l, &t, &r, &b)) return false;
+  bool bFace = iSet != SET_BIG;
+  if (!Ink(pBlock, pPx, bFace, 0, pBlock->iHeight - 1, &l, &t, &r, &b)) return false;
+  /* Their outline is drawn, the same thickness all round: one 1995 pixel for
+   * the small text (as the 1995 font has), half for the tiny text (which
+   * keeps its black cells; the outline just keeps it clear of other pieces). */
+  float fOutline = iSet == SET_SMALL ? fSY : bMini ? 0.5f * fSY : 0.0f;
   if (!Add(iSet, code, iX + l * fSX, iY + t * fSY, iX + (r + 1) * fSX, iY + (b + 1) * fSY,
-           iSet == SET_BIG ? HUD_HD_NO_TINT : byTint))
+           iSet == SET_BIG ? HUD_HD_NO_TINT : byTint, bFace, fOutline))
     return false;
   if (bMini)
     BlitSome(pBlock, pPx, iX, iY, fSX, fSY, true, 0, -1);
@@ -201,7 +210,7 @@ bool hud_hd_panel(int iIdx, uint8 *pDest)
       }
     }
     if (y0 < 0 || !Ink(pBlock, pPx, false, y0, y1, &l, &t, &r, &b)) return false;
-    if (!Add(iSet, code, iX + l * s, iY + t * s, iX + (r + 1) * s, iY + (b + 1) * s, HUD_HD_NO_TINT))
+    if (!Add(iSet, code, iX + l * s, iY + t * s, iX + (r + 1) * s, iY + (b + 1) * s, HUD_HD_NO_TINT, false, 0.0f))
       return false;
     BlitSome(pBlock, pPx, iX, iY, s, s, false, y0, y1);
     Cover((float)iX, (float)iY, iX + pBlock->iWidth * s, iY + pBlock->iHeight * s);
@@ -209,7 +218,7 @@ bool hud_hd_panel(int iIdx, uint8 *pDest)
   }
 
   if (!Ink(pBlock, pPx, false, 0, pBlock->iHeight - 1, &l, &t, &r, &b)) return false;
-  if (!Add(iSet, code, iX + l * s, iY + t * s, iX + (r + 1) * s, iY + (b + 1) * s, HUD_HD_NO_TINT))
+  if (!Add(iSet, code, iX + l * s, iY + t * s, iX + (r + 1) * s, iY + (b + 1) * s, HUD_HD_NO_TINT, false, 0.0f))
     return false;
   Cover((float)iX, (float)iY, iX + pBlock->iWidth * s, iY + pBlock->iHeight * s);
   return true;
@@ -253,7 +262,7 @@ const uint8 *hud_hd_dial(uint8 *pDest, tBlockHeader *pDial)
   if (off < 0) return NULL;
   int iX = (int)(off % winw), iY = (int)(off / winw);
   float s = (float)scr_size / 64.0f;
-  if (!Add(SET_WORD, 'G', iX + l * s, iY + t * s, iX + (r + 1) * s, iY + (b + 1) * s, HUD_HD_NO_TINT))
+  if (!Add(SET_WORD, 'G', iX + l * s, iY + t * s, iX + (r + 1) * s, iY + (b + 1) * s, HUD_HD_NO_TINT, false, 0.0f))
     return NULL;
   return s_abySkip;
 }

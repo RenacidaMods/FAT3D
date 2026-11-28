@@ -3664,7 +3664,7 @@ void scene_render_gpu_begin_frame(SceneRendererGPU *r)
  * glyph's ink box, mapped exactly as the HUD layer is: through the HUD
  * scale piece that holds it, or the full HUD quad.
  * -------------------------------------------------------------------------- */
-#define HUD_HD_MAX_VERTS (512 * 6)
+#define HUD_HD_MAX_VERTS (512 * 9 * 6)   /* 512 glyphs, each up to 8 outline copies + itself */
 
 static short s_hudHDIndex[HUD_FONT_HD_SETS][128];
 static bool s_hudHDIndexBuilt;
@@ -3804,8 +3804,59 @@ void scene_render_gpu_set_hud_hd(SceneRendererGPU *r, const HudHDItem *items, in
     r->hudHDCover = count > 0 ? cover : NULL;
 }
 
+/* One glyph quad for item it, its HUD rect moved by (dx, dy) HUD pixels and
+ * drawn in (cr, cg, cb): mapped through the HUD scale piece holding the
+ * item's centre (main layer), else the full HUD quad. */
+static void hud_hd_quad(SceneGPUTexParticleVertex *v, const HudHDItem *it, const HudFontHDGlyph *g,
+                        float texW, float texH, int hw, int hh,
+                        const SceneGPUHUDVertex *pieces, int nPieceVerts,
+                        float dx, float dy, float cr, float cg, float cb)
+{
+    float u0 = (float)g->ax / texW, v0 = (float)g->ay / texH;
+    float u1 = (float)(g->ax + g->w) / texW, v1 = (float)(g->ay + g->h) / texH;
+    float fx0 = it->x0, fy0 = it->y0, fx1 = it->x1, fy1 = it->y1;
+    if (it->byFaceFit && g->set < HUD_FONT_HD_SETS) {
+        /* The box is the 1995 face: a baked outline goes round it. */
+        float o = (float)hud_font_hd_outline[g->set];
+        float fw = (float)g->w - 2.0f * o, fh = (float)g->h - 2.0f * o;
+        if (o > 0.0f && fw > 0.0f && fh > 0.0f) {
+            float ex = o * (fx1 - fx0) / fw, ey = o * (fy1 - fy0) / fh;
+            fx0 -= ex; fx1 += ex; fy0 -= ey; fy1 += ey;
+        }
+    }
+    /* The piece is chosen from the unmoved rect, so an outline stays with its letter. */
+    float cu = (fx0 + fx1) * 0.5f / (float)hw, cv = (fy0 + fy1) * 0.5f / (float)hh;
+    float hu0 = (fx0 + dx) / (float)hw, hv0 = (fy0 + dy) / (float)hh;
+    float hu1 = (fx1 + dx) / (float)hw, hv1 = (fy1 + dy) / (float)hh;
+    /* UV (0,0) is NDC (-1, +1), as in hudVertBuf. */
+    float nx0 = hu0 * 2.0f - 1.0f, nx1 = hu1 * 2.0f - 1.0f;
+    float ny0 = 1.0f - hv0 * 2.0f, ny1 = 1.0f - hv1 * 2.0f;
+    if (it->byLayer == HUD_HD_LAYER_MAIN && pieces) {
+        for (int p = 0; p + 6 <= nPieceVerts; p += 6) {
+            const SceneGPUHUDVertex *a = &pieces[p], *b = &pieces[p + 2];
+            if (cu < a->u || cu > b->u || cv < a->v || cv > b->v || b->u <= a->u || b->v <= a->v)
+                continue;
+            float fx = (b->x - a->x) / (b->u - a->u), fy = (b->y - a->y) / (b->v - a->v);
+            nx0 = a->x + (hu0 - a->u) * fx;
+            nx1 = a->x + (hu1 - a->u) * fx;
+            ny0 = a->y + (hv0 - a->v) * fy;
+            ny1 = a->y + (hv1 - a->v) * fy;
+            break;
+        }
+    }
+    SceneGPUTexParticleVertex q[6] = {
+        {nx0, ny0, 0, u0, v0, cr, cg, cb, 1}, {nx1, ny0, 0, u1, v0, cr, cg, cb, 1},
+        {nx1, ny1, 0, u1, v1, cr, cg, cb, 1}, {nx0, ny0, 0, u0, v0, cr, cg, cb, 1},
+        {nx1, ny1, 0, u1, v1, cr, cg, cb, 1}, {nx0, ny1, 0, u0, v1, cr, cg, cb, 1}
+    };
+    memcpy(v, q, sizeof(q));
+}
+
 /* Builds and uploads this frame's glyph quads: the main HUD's first, then
- * the message layer's (counts in hudHDMainVerts, hudHDMsgVerts). */
+ * the message layer's (counts in hudHDMainVerts, hudHDMsgVerts). Glyphs with
+ * a drawn outline (the tiny and small text) come in runs: the run's outlines
+ * (the glyph in black, moved round a circle) first, then its letters, so no
+ * outline covers a neighbouring letter. */
 static void upload_hud_hd(SceneRendererGPU *r, SDL_GPUCopyPass *cp, int hw, int hh,
                           const SceneGPUHUDVertex *pieces, int nPieceVerts)
 {
@@ -3814,51 +3865,51 @@ static void upload_hud_hd(SceneRendererGPU *r, SDL_GPUCopyPass *cp, int hw, int 
             || !r->hudHDXfer || hw <= 0 || hh <= 0)
         return;
     static SceneGPUTexParticleVertex s_v[HUD_HD_MAX_VERTS];
+    static const float s_afDir[8][2] = {
+        {1, 0}, {-1, 0}, {0, 1}, {0, -1},
+        {0.7071f, 0.7071f}, {-0.7071f, 0.7071f}, {0.7071f, -0.7071f}, {-0.7071f, -0.7071f}
+    };
+    float texW = (float)r->hudHDTexW, texH = (float)r->hudHDTexH;
     int n = 0;
     for (int layer = HUD_HD_LAYER_MAIN; layer <= HUD_HD_LAYER_MESSAGE; layer++) {
         int start = n;
-        for (int i = 0; i < r->hudHDCount && n + 6 <= HUD_HD_MAX_VERTS; i++) {
+        for (int i = 0; i < r->hudHDCount; ) {
             const HudHDItem *it = &r->hudHDItems[i];
-            if (it->byLayer != layer || it->nGlyph < 0 || it->nGlyph >= HUD_FONT_HD_GLYPH_COUNT)
+            if (it->byLayer != layer || it->nGlyph < 0 || it->nGlyph >= HUD_FONT_HD_GLYPH_COUNT) {
+                i++;
                 continue;
-            const HudFontHDGlyph *g = &hud_font_hd_glyphs[it->nGlyph];
-            float u0 = (float)g->ax / (float)r->hudHDTexW, v0 = (float)g->ay / (float)r->hudHDTexH;
-            float u1 = (float)(g->ax + g->w) / (float)r->hudHDTexW;
-            float v1 = (float)(g->ay + g->h) / (float)r->hudHDTexH;
-            float hu0 = it->x0 / (float)hw, hv0 = it->y0 / (float)hh;
-            float hu1 = it->x1 / (float)hw, hv1 = it->y1 / (float)hh;
-            /* UV (0,0) is NDC (-1, +1), as in hudVertBuf. */
-            float nx0 = hu0 * 2.0f - 1.0f, nx1 = hu1 * 2.0f - 1.0f;
-            float ny0 = 1.0f - hv0 * 2.0f, ny1 = 1.0f - hv1 * 2.0f;
-            if (layer == HUD_HD_LAYER_MAIN && pieces) {
-                /* The HUD scale piece holding the glyph's centre. */
-                float cu = (hu0 + hu1) * 0.5f, cv = (hv0 + hv1) * 0.5f;
-                for (int p = 0; p + 6 <= nPieceVerts; p += 6) {
-                    const SceneGPUHUDVertex *a = &pieces[p], *b = &pieces[p + 2];
-                    if (cu < a->u || cu > b->u || cv < a->v || cv > b->v || b->u <= a->u || b->v <= a->v)
-                        continue;
-                    float fx = (b->x - a->x) / (b->u - a->u), fy = (b->y - a->y) / (b->v - a->v);
-                    nx0 = a->x + (hu0 - a->u) * fx;
-                    nx1 = a->x + (hu1 - a->u) * fx;
-                    ny0 = a->y + (hv0 - a->v) * fy;
-                    ny1 = a->y + (hv1 - a->v) * fy;
-                    break;
+            }
+            /* The run: this item and the next ones on the layer with an outline. */
+            int j = i + 1;
+            if (it->fOutline > 0.0f)
+                while (j < r->hudHDCount && r->hudHDItems[j].byLayer == layer
+                       && r->hudHDItems[j].fOutline > 0.0f)
+                    j++;
+            for (int pass = (it->fOutline > 0.0f ? 0 : 1); pass < 2; pass++) {
+                for (int k = i; k < j; k++) {
+                    const HudHDItem *ik = &r->hudHDItems[k];
+                    if (ik->nGlyph < 0 || ik->nGlyph >= HUD_FONT_HD_GLYPH_COUNT) continue;
+                    const HudFontHDGlyph *g = &hud_font_hd_glyphs[ik->nGlyph];
+                    if (pass == 0) {
+                        for (int d = 0; d < 8 && n + 6 <= HUD_HD_MAX_VERTS; d++, n += 6)
+                            hud_hd_quad(&s_v[n], ik, g, texW, texH, hw, hh, pieces, nPieceVerts,
+                                        s_afDir[d][0] * ik->fOutline, s_afDir[d][1] * ik->fOutline,
+                                        0.0f, 0.0f, 0.0f);
+                    } else if (n + 6 <= HUD_HD_MAX_VERTS) {
+                        float cr = 1.0f, cg = 1.0f, cb = 1.0f;
+                        if (ik->uiTint != HUD_HD_NO_TINT && ik->uiTint < 256) {
+                            const tColor *c = &palette[ik->uiTint];
+                            cr = (float)(c->byR * 255 / 63) / 255.0f;
+                            cg = (float)(c->byG * 255 / 63) / 255.0f;
+                            cb = (float)(c->byB * 255 / 63) / 255.0f;
+                        }
+                        hud_hd_quad(&s_v[n], ik, g, texW, texH, hw, hh, pieces, nPieceVerts,
+                                    0.0f, 0.0f, cr, cg, cb);
+                        n += 6;
+                    }
                 }
             }
-            float cr = 1.0f, cg = 1.0f, cb = 1.0f;
-            if (it->uiTint != HUD_HD_NO_TINT && it->uiTint < 256) {
-                const tColor *c = &palette[it->uiTint];
-                cr = (float)(c->byR * 255 / 63) / 255.0f;
-                cg = (float)(c->byG * 255 / 63) / 255.0f;
-                cb = (float)(c->byB * 255 / 63) / 255.0f;
-            }
-            SceneGPUTexParticleVertex q[6] = {
-                {nx0, ny0, 0, u0, v0, cr, cg, cb, 1}, {nx1, ny0, 0, u1, v0, cr, cg, cb, 1},
-                {nx1, ny1, 0, u1, v1, cr, cg, cb, 1}, {nx0, ny0, 0, u0, v0, cr, cg, cb, 1},
-                {nx1, ny1, 0, u1, v1, cr, cg, cb, 1}, {nx0, ny1, 0, u0, v1, cr, cg, cb, 1}
-            };
-            memcpy(&s_v[n], q, sizeof(q));
-            n += 6;
+            i = j;
         }
         if (layer == HUD_HD_LAYER_MAIN) r->hudHDMainVerts = n - start;
         else r->hudHDMsgVerts = n - start;

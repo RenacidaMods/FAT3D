@@ -30,6 +30,8 @@ typedef struct {
   short nGlyph;             /* index into hud_font_hd_glyphs */
   unsigned short uiTint;    /* palette index of the tint, or HUD_HD_NO_TINT */
   uint8 byLayer;            /* HUD_HD_LAYER_* */
+  uint8 byFaceFit;          /* 1: the box is the 1995 letter's face; the outline goes round it */
+  float fOutline;           /* >0: black outline drawn this many HUD pixels round it */
 } HudHDItem;
 
 /* Frame lifetime (game_render.c): begin clears the list; active says whether
