@@ -16,6 +16,8 @@
 #include "snapshot.h"             /* FAT3D: GPU snapshots read back the full look */
 #include "png_writer.h"           /* RollerWriteRgbaPng -- "Pick Textures as PNG" / "Dump Textures as PNG" debug exports */
 #include "graphics.h"             /* GetTextureBankSource -- names "Dump Textures as PNG" / HD texture folders */
+#include "hud_hd.h"               /* FAT3D: modern race HUD */
+#include "hud_font_hd.h"          /* FAT3D: its baked letters */
 #include <SDL3/SDL.h>
 #include <SDL3_image/SDL_image.h> /* IMG_Load -- HD replacement tiles */
 #include <stdlib.h>
@@ -305,6 +307,19 @@ struct SceneRendererGPU {
 
     /* ---- HUD overlay pipeline (SceneGPUHUDVertex: NDC pos[2]+uv[2]) ---- */
     SDL_GPUGraphicsPipeline *hudPipeline;
+    /* FAT3D: modern race HUD (hud_hd.h): letters from a baked atlas, drawn
+     * through the same transform as the HUD layer. */
+    SDL_GPUGraphicsPipeline *hudHDPipeline;
+    SDL_GPUTexture          *hudHDTex;
+    SDL_GPUSampler          *hudHDSampler;
+    SDL_GPUBuffer           *hudHDVertBuf;
+    SDL_GPUTransferBuffer   *hudHDXfer;
+    int                      hudHDTexW, hudHDTexH;
+    bool                     hudHDTried;
+    const HudHDItem         *hudHDItems;   /* this frame's, until end_frame */
+    int                      hudHDCount;
+    const uint8             *hudHDCover;
+    int                      hudHDMainVerts, hudHDMsgVerts;
     SDL_GPUBuffer           *hudVertBuf;    /* 6-vertex static quad */
     SDL_GPUTexture          *hudOverlayTex; /* re-uploaded each frame */
     SDL_GPUTransferBuffer   *hudXfer;       /* for the HUD pixel upload */
@@ -1361,6 +1376,7 @@ static bool find_dxil_shader(const unsigned char *pbySpirv,
     MATCH_DXIL_SHADER(game_particle_tex_pixel)
     MATCH_DXIL_SHADER(game_fire_vertex)
     MATCH_DXIL_SHADER(game_fire_pixel)
+    MATCH_DXIL_SHADER(game_hudtext_pixel)
 #undef MATCH_DXIL_SHADER
     return false;
 }
@@ -2534,6 +2550,11 @@ void scene_render_gpu_destroy(SceneRendererGPU *r)
     if (r->msaaTex)           SDL_ReleaseGPUTexture(r->device, r->msaaTex);
     if (r->msaaDepthTex)  SDL_ReleaseGPUTexture(r->device, r->msaaDepthTex);
     if (r->hudOverlayTex) SDL_ReleaseGPUTexture(r->device, r->hudOverlayTex);
+    if (r->hudHDPipeline) SDL_ReleaseGPUGraphicsPipeline(r->device, r->hudHDPipeline);
+    if (r->hudHDTex)      SDL_ReleaseGPUTexture(r->device, r->hudHDTex);
+    if (r->hudHDSampler)  SDL_ReleaseGPUSampler(r->device, r->hudHDSampler);
+    if (r->hudHDVertBuf)  SDL_ReleaseGPUBuffer(r->device, r->hudHDVertBuf);
+    if (r->hudHDXfer)     SDL_ReleaseGPUTransferBuffer(r->device, r->hudHDXfer);
     if (r->hudXfer)       SDL_ReleaseGPUTransferBuffer(r->device, r->hudXfer);
     if (r->hudPieceVertBuf) SDL_ReleaseGPUBuffer(r->device, r->hudPieceVertBuf);
     if (r->hudPieceXfer)    SDL_ReleaseGPUTransferBuffer(r->device, r->hudPieceXfer);
@@ -3636,6 +3657,241 @@ void scene_render_gpu_begin_frame(SceneRendererGPU *r)
 }
 
 /* --------------------------------------------------------------------------
+ * FAT3D: modern race HUD (hud_hd.h)
+ *
+ * The game lists the HUD glyphs it left out of the HUD layer; each is drawn
+ * here from the baked atlas (tools/make_hud_font.py), stretched to the 1995
+ * glyph's ink box, mapped exactly as the HUD layer is: through the HUD
+ * scale piece that holds it, or the full HUD quad.
+ * -------------------------------------------------------------------------- */
+#define HUD_HD_MAX_VERTS (512 * 6)
+
+static short s_hudHDIndex[HUD_FONT_HD_SETS][128];
+static bool s_hudHDIndexBuilt;
+
+int scene_render_gpu_hud_glyph(int iSet, char code)
+{
+    if (!s_hudHDIndexBuilt) {
+        memset(s_hudHDIndex, -1, sizeof(s_hudHDIndex));
+        for (int i = 0; i < HUD_FONT_HD_GLYPH_COUNT; i++) {
+            const HudFontHDGlyph *g = &hud_font_hd_glyphs[i];
+            if (g->set < HUD_FONT_HD_SETS)
+                s_hudHDIndex[g->set][(unsigned char)g->code & 127] = (short)i;
+        }
+        s_hudHDIndexBuilt = true;
+    }
+    unsigned char u = (unsigned char)code;
+    if (iSet < 0 || iSet >= HUD_FONT_HD_SETS || u >= 128) return -1;
+    return s_hudHDIndex[iSet][u];
+}
+
+static SDL_GPUGraphicsPipeline *make_hud_hd_pipeline(SceneRendererGPU *r,
+                                                     SDL_GPUShader *vert, SDL_GPUShader *frag)
+{
+    SDL_GPUVertexAttribute attrs[3] = {
+        {.location=0, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
+         .offset=(Uint32)offsetof(SceneGPUTexParticleVertex, x)},
+        {.location=1, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
+         .offset=(Uint32)offsetof(SceneGPUTexParticleVertex, u)},
+        {.location=2, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
+         .offset=(Uint32)offsetof(SceneGPUTexParticleVertex, r)},
+    };
+    SDL_GPUVertexBufferDescription binding = {
+        .pitch      = sizeof(SceneGPUTexParticleVertex),
+        .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX
+    };
+    SDL_GPUColorTargetDescription ct = {
+        .format = r->colorTargetFormat,
+        .blend_state = {
+            .enable_blend          = true,
+            .src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA,
+            .dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+            .color_blend_op        = SDL_GPU_BLENDOP_ADD,
+            .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+            .dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+            .alpha_blend_op        = SDL_GPU_BLENDOP_ADD
+        }
+    };
+    SDL_GPUGraphicsPipelineCreateInfo pi = {
+        .vertex_shader   = vert,
+        .fragment_shader = frag,
+        .primitive_type  = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+        .vertex_input_state = {
+            .vertex_attributes          = attrs,
+            .num_vertex_attributes      = 3,
+            .vertex_buffer_descriptions = &binding,
+            .num_vertex_buffers         = 1
+        },
+        .target_info = {
+            .color_target_descriptions = &ct,
+            .num_color_targets         = 1,
+            .has_depth_stencil_target  = false
+        },
+        .multisample_state = { .sample_count = SDL_GPU_SAMPLECOUNT_1 }
+    };
+    pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+    pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+    return SDL_CreateGPUGraphicsPipeline(r->device, &pi);
+}
+
+bool scene_render_gpu_hud_hd_ready(SceneRendererGPU *r)
+{
+    if (!r || !r->device) return false;
+    if (r->hudHDTried) return r->hudHDPipeline && r->hudHDTex && r->hudHDSampler && r->hudHDVertBuf;
+    r->hudHDTried = true;
+
+    SDL_IOStream *io = SDL_IOFromConstMem(hud_font_hd_png, hud_font_hd_png_size);
+    SDL_Surface *loaded = io ? IMG_Load_IO(io, true) : NULL;
+    SDL_Surface *rgba = loaded ? SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_RGBA32) : NULL;
+    if (loaded) SDL_DestroySurface(loaded);
+    if (rgba) {
+        int w = rgba->w, h = rgba->h;
+        uint8 *px = malloc((size_t)w * h * 4);
+        if (px) {
+            for (int y = 0; y < h; y++)
+                memcpy(px + (size_t)y * w * 4, (const uint8 *)rgba->pixels + (size_t)y * rgba->pitch, (size_t)w * 4);
+            r->hudHDTex = scene_render_gpu_upload_rgba(r->device, px, w, h, true);
+            r->hudHDTexW = w;
+            r->hudHDTexH = h;
+            free(px);
+        }
+        SDL_DestroySurface(rgba);
+    }
+
+    SDL_GPUShader *v = load_shader(r->device, SDL_GPU_SHADERSTAGE_VERTEX,
+        game_particle_tex_vertex_spirv, game_particle_tex_vertex_spirv_size,
+        game_particle_tex_vertex_msl,   game_particle_tex_vertex_msl_size, 0, 0);
+    SDL_GPUShader *f = load_shader(r->device, SDL_GPU_SHADERSTAGE_FRAGMENT,
+        game_hudtext_pixel_spirv, game_hudtext_pixel_spirv_size,
+        game_hudtext_pixel_msl,   game_hudtext_pixel_msl_size, 1, 0);
+    if (v && f)
+        r->hudHDPipeline = make_hud_hd_pipeline(r, v, f);
+    if (v) SDL_ReleaseGPUShader(r->device, v);
+    if (f) SDL_ReleaseGPUShader(r->device, f);
+
+    SDL_GPUSamplerCreateInfo si = {
+        .min_filter = SDL_GPU_FILTER_LINEAR, .mag_filter = SDL_GPU_FILTER_LINEAR,
+        .mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR,
+        .address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .max_lod = 16.0f
+    };
+    r->hudHDSampler = SDL_CreateGPUSampler(r->device, &si);
+
+    SDL_GPUBufferCreateInfo bi = {
+        .usage = SDL_GPU_BUFFERUSAGE_VERTEX,
+        .size = (Uint32)(HUD_HD_MAX_VERTS * sizeof(SceneGPUTexParticleVertex))
+    };
+    r->hudHDVertBuf = SDL_CreateGPUBuffer(r->device, &bi);
+    SDL_GPUTransferBufferCreateInfo ti = {
+        .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = bi.size
+    };
+    r->hudHDXfer = SDL_CreateGPUTransferBuffer(r->device, &ti);
+
+    bool ok = r->hudHDPipeline && r->hudHDTex && r->hudHDSampler && r->hudHDVertBuf && r->hudHDXfer;
+    if (!ok)
+        SDL_Log("Modern race HUD unavailable (%s); using the 1995 HUD", SDL_GetError());
+    return ok;
+}
+
+void scene_render_gpu_set_hud_hd(SceneRendererGPU *r, const HudHDItem *items, int count,
+                                 const uint8 *cover)
+{
+    if (!r) return;
+    r->hudHDItems = items;
+    r->hudHDCount = items ? count : 0;
+    r->hudHDCover = count > 0 ? cover : NULL;
+}
+
+/* Builds and uploads this frame's glyph quads: the main HUD's first, then
+ * the message layer's (counts in hudHDMainVerts, hudHDMsgVerts). */
+static void upload_hud_hd(SceneRendererGPU *r, SDL_GPUCopyPass *cp, int hw, int hh,
+                          const SceneGPUHUDVertex *pieces, int nPieceVerts)
+{
+    r->hudHDMainVerts = r->hudHDMsgVerts = 0;
+    if (!r->hudHDItems || r->hudHDCount <= 0 || !r->hudHDTex || !r->hudHDPipeline
+            || !r->hudHDXfer || hw <= 0 || hh <= 0)
+        return;
+    static SceneGPUTexParticleVertex s_v[HUD_HD_MAX_VERTS];
+    int n = 0;
+    for (int layer = HUD_HD_LAYER_MAIN; layer <= HUD_HD_LAYER_MESSAGE; layer++) {
+        int start = n;
+        for (int i = 0; i < r->hudHDCount && n + 6 <= HUD_HD_MAX_VERTS; i++) {
+            const HudHDItem *it = &r->hudHDItems[i];
+            if (it->byLayer != layer || it->nGlyph < 0 || it->nGlyph >= HUD_FONT_HD_GLYPH_COUNT)
+                continue;
+            const HudFontHDGlyph *g = &hud_font_hd_glyphs[it->nGlyph];
+            float u0 = (float)g->ax / (float)r->hudHDTexW, v0 = (float)g->ay / (float)r->hudHDTexH;
+            float u1 = (float)(g->ax + g->w) / (float)r->hudHDTexW;
+            float v1 = (float)(g->ay + g->h) / (float)r->hudHDTexH;
+            float hu0 = it->x0 / (float)hw, hv0 = it->y0 / (float)hh;
+            float hu1 = it->x1 / (float)hw, hv1 = it->y1 / (float)hh;
+            /* UV (0,0) is NDC (-1, +1), as in hudVertBuf. */
+            float nx0 = hu0 * 2.0f - 1.0f, nx1 = hu1 * 2.0f - 1.0f;
+            float ny0 = 1.0f - hv0 * 2.0f, ny1 = 1.0f - hv1 * 2.0f;
+            if (layer == HUD_HD_LAYER_MAIN && pieces) {
+                /* The HUD scale piece holding the glyph's centre. */
+                float cu = (hu0 + hu1) * 0.5f, cv = (hv0 + hv1) * 0.5f;
+                for (int p = 0; p + 6 <= nPieceVerts; p += 6) {
+                    const SceneGPUHUDVertex *a = &pieces[p], *b = &pieces[p + 2];
+                    if (cu < a->u || cu > b->u || cv < a->v || cv > b->v || b->u <= a->u || b->v <= a->v)
+                        continue;
+                    float fx = (b->x - a->x) / (b->u - a->u), fy = (b->y - a->y) / (b->v - a->v);
+                    nx0 = a->x + (hu0 - a->u) * fx;
+                    nx1 = a->x + (hu1 - a->u) * fx;
+                    ny0 = a->y + (hv0 - a->v) * fy;
+                    ny1 = a->y + (hv1 - a->v) * fy;
+                    break;
+                }
+            }
+            float cr = 1.0f, cg = 1.0f, cb = 1.0f;
+            if (it->uiTint != HUD_HD_NO_TINT && it->uiTint < 256) {
+                const tColor *c = &palette[it->uiTint];
+                cr = (float)(c->byR * 255 / 63) / 255.0f;
+                cg = (float)(c->byG * 255 / 63) / 255.0f;
+                cb = (float)(c->byB * 255 / 63) / 255.0f;
+            }
+            SceneGPUTexParticleVertex q[6] = {
+                {nx0, ny0, 0, u0, v0, cr, cg, cb, 1}, {nx1, ny0, 0, u1, v0, cr, cg, cb, 1},
+                {nx1, ny1, 0, u1, v1, cr, cg, cb, 1}, {nx0, ny0, 0, u0, v0, cr, cg, cb, 1},
+                {nx1, ny1, 0, u1, v1, cr, cg, cb, 1}, {nx0, ny1, 0, u0, v1, cr, cg, cb, 1}
+            };
+            memcpy(&s_v[n], q, sizeof(q));
+            n += 6;
+        }
+        if (layer == HUD_HD_LAYER_MAIN) r->hudHDMainVerts = n - start;
+        else r->hudHDMsgVerts = n - start;
+    }
+    if (n == 0) return;
+    void *pm = SDL_MapGPUTransferBuffer(r->device, r->hudHDXfer, true);
+    if (!pm) {
+        r->hudHDMainVerts = r->hudHDMsgVerts = 0;
+        return;
+    }
+    memcpy(pm, s_v, (size_t)n * sizeof(SceneGPUTexParticleVertex));
+    SDL_UnmapGPUTransferBuffer(r->device, r->hudHDXfer);
+    SDL_GPUTransferBufferLocation src = { .transfer_buffer = r->hudHDXfer };
+    SDL_GPUBufferRegion dst = { .buffer = r->hudHDVertBuf,
+                                .size = (Uint32)(n * (int)sizeof(SceneGPUTexParticleVertex)) };
+    SDL_UploadToGPUBuffer(cp, &src, &dst, true);
+}
+
+/* Draws count glyph vertices from first; true if it drew (and changed the
+ * bound pipeline). */
+static bool draw_hud_hd(SceneRendererGPU *r, SDL_GPURenderPass *rp, int first, int count)
+{
+    if (count <= 0 || !r->hudHDPipeline || !r->hudHDTex || !r->hudHDSampler) return false;
+    SDL_BindGPUGraphicsPipeline(rp, r->hudHDPipeline);
+    SDL_GPUBufferBinding vb = { .buffer = r->hudHDVertBuf };
+    SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
+    SDL_GPUTextureSamplerBinding tb = { .texture = r->hudHDTex, .sampler = r->hudHDSampler };
+    SDL_BindGPUFragmentSamplers(rp, 0, &tb, 1);
+    SDL_DrawGPUPrimitives(rp, (Uint32)count, 1, (Uint32)first, 0);
+    return true;
+}
+
+/* --------------------------------------------------------------------------
  * HUD scale
  *
  * The HUD is the game's own 640x400 software overlay (palette index 0 =
@@ -3667,8 +3923,8 @@ void scene_render_gpu_begin_frame(SceneRendererGPU *r)
  * convention as hudVertBuf: by mapScale for pieces pinned to the bottom-left
  * corner (where this game's HUD keeps the track map), by scale otherwise.
  * Returns the vertex count, or 0 to fall back to the unscaled full quad. */
-static int build_hud_piece_vertices(const uint8 *pix, int w, int h, float scale,
-                                    float mapScale, SceneGPUHUDVertex *verts)
+static int build_hud_piece_vertices(const uint8 *pix, const uint8 *cover, int w, int h,
+                                    float scale, float mapScale, SceneGPUHUDVertex *verts)
 {
     int cw = (w + HUD_PIECE_CELL - 1) / HUD_PIECE_CELL;
     int ch = (h + HUD_PIECE_CELL - 1) / HUD_PIECE_CELL;
@@ -3682,9 +3938,10 @@ static int build_hud_piece_vertices(const uint8 *pix, int w, int h, float scale,
 
     for (int y = 0; y < h; y++) {
         const uint8 *row = pix + (size_t)y * w;
+        const uint8 *covRow = cover ? cover + (size_t)y * w : NULL;  /* FAT3D: modern HUD glyphs */
         uint8 *occRow = s_occupied + (size_t)(y / HUD_PIECE_CELL) * cw;
         for (int x = 0; x < w; x++)
-            if (row[x]) occRow[x / HUD_PIECE_CELL] = 1;
+            if (row[x] || (covRow && covRow[x])) occRow[x / HUD_PIECE_CELL] = 1;
     }
 
     static Uint32 s_lastSeen[HUD_PIECE_GRID_MAX * HUD_PIECE_GRID_MAX];
@@ -3970,9 +4227,10 @@ static bool scene_render_gpu_end_frame_internal(SceneRendererGPU *r,
 
                 /* HUD scale: this frame's piece quads, uploaded in the same pass. */
                 r->hudPieceVertCount = 0;
+                const SceneGPUHUDVertex *pHudPieces = NULL;   /* FAT3D: for the modern HUD */
                 if ((r->hudScale < 0.999f || r->hudMapScale < 0.999f) && !r->hudMenuOpen) {
                     static SceneGPUHUDVertex s_pieceVerts[HUD_PIECE_MAX * 6];
-                    int n = build_hud_piece_vertices(r->hudSrcBuf, hw, hh, r->hudScale,
+                    int n = build_hud_piece_vertices(r->hudSrcBuf, r->hudHDCover, hw, hh, r->hudScale,
                                                      r->hudMapScale, s_pieceVerts);
                     if (n > 0 && !r->hudPieceVertBuf) {
                         SDL_GPUBufferCreateInfo bi = {
@@ -3994,6 +4252,7 @@ static bool scene_render_gpu_end_frame_internal(SceneRendererGPU *r,
                             SDL_GPUBufferRegion pdst = { .buffer = r->hudPieceVertBuf, .size = bytes };
                             SDL_UploadToGPUBuffer(cp, &psrc, &pdst, true);
                             r->hudPieceVertCount = n;
+                            pHudPieces = s_pieceVerts;
                         }
                     }
                 }
@@ -4038,6 +4297,7 @@ static bool scene_render_gpu_end_frame_internal(SceneRendererGPU *r,
                 /* The map layer's quad: the full HUD scaled by hudMapScale
                  * towards the bottom-left corner (NDC -1,-1; UV 0,0 is the
                  * top-left, as in hudVertBuf). Rebuilt when the scale changes. */
+                upload_hud_hd(r, cp, hw, hh, pHudPieces, r->hudPieceVertCount);   /* FAT3D */
                 if (r->hudLayerDraw[SCENE_GPU_HUD_LAYER_MAP]) {
                     float ms = r->hudMapScale;
                     if (!r->hudMapVertBuf) {
@@ -4642,6 +4902,9 @@ static bool scene_render_gpu_end_frame_internal(SceneRendererGPU *r,
             SDL_BindGPUFragmentSamplers(hrp, 0, &tsb, 1);
             SDL_DrawGPUPrimitives(hrp, 6, 1, 0, 0);
         }
+        /* FAT3D: the modern HUD's letters (hud_hd.h), then back to the HUD pipeline. */
+        if (draw_hud_hd(r, hrp, 0, r->hudHDMainVerts))
+            SDL_BindGPUGraphicsPipeline(hrp, r->hudPipeline);
         /* HUD layers, no vignette (the HUD pass above already applied it):
          * the map scaled towards the bottom-left, then zoom messages on top,
          * as a full quad, where the game drew them. */
@@ -4661,6 +4924,7 @@ static bool scene_render_gpu_end_frame_internal(SceneRendererGPU *r,
             SDL_BindGPUFragmentSamplers(hrp, 0, &tsb, 1);
             SDL_DrawGPUPrimitives(hrp, 6, 1, 0, 0);
         }
+        draw_hud_hd(r, hrp, r->hudHDMainVerts, r->hudHDMsgVerts);   /* FAT3D: zoom messages, pause menus */
         SDL_EndGPURenderPass(hrp);
     }
 

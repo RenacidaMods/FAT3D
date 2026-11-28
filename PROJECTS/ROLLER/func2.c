@@ -19,6 +19,7 @@
 #include "graphics.h"
 #include "snapshot.h"
 #include "game_render_hw.h"   /* game_render_hud_map_begin */
+#include "hud_hd.h"           /* FAT3D: modern race HUD */
 #include <stdio.h>
 #include "roller.h"
 #include <string.h>
@@ -1141,7 +1142,8 @@ void test_panel(uint8 *pScrBuf, int iPlayerCarIdx)
         byDigitPixelPtr = bySpeedometerPtr;
         bySpriteDataPtr = (uint8 *)pDigitBlockHdr + pBlockHdr->iDataOffset;
         bySpeedometerPtr += (scr_size * (iWidth - 1)) >> 6;
-        if (iHeight > 0) {
+        /* FAT3D: modern race HUD (hud_hd.h): the digit is drawn sharp instead. */
+        if (iHeight > 0 && !hud_hd_panel(iDigitArray[uiDigitArrayOffset / 4] + 9, byDigitPixelPtr)) {
           do {
             iPixelXOffset = scr_size;
             byPixelRowPtr = byDigitPixelPtr;
@@ -1609,6 +1611,9 @@ void zoom_letter(tBlockHeader *pBlockHeader, uint8 byCharCode, int *puiXPos, int
     //_CHP();
     iVertZoom = iScreenWidth;                   // Initialize vertical zoom counter
     iRow = 0;                                   // Initialize row counter
+    /* FAT3D: modern race HUD (hud_hd.h): the letter is drawn sharp instead. */
+    if (!hud_hd_text(pBlockHeader, byCharIndex, (char)byCharCode, iDestXStart, iDestY,
+                     (float)iScreenWidth / fZoomFactor, (float)iScreenWidth / fZoomFactor, 0x8F))
     for (; iRow < iCharHeight; ++iDestY)// Loop through each row of the character
     {
       iHorizZoom = iScreenWidth;                // Reset horizontal zoom counter for this row
@@ -1827,6 +1832,9 @@ void print_damage(uint8 *pDest, tBlockHeader *pBlockHeader, int iCarIdx)
     iDamage = (int)dDamage;
   }
   do_blip(iCarIdx);
+  /* FAT3D: modern race HUD (hud_hd.h): GEAR is drawn sharp instead. */
+  const uint8 *pbyDialSkip = hud_hd_dial(pDest, pBlockHeader);
+  const uint8 *pbyDialBase = pbySourceData;
   if (iScreenSize == 64)                      // Check if using 64-pixel scaling (1:1 pixel copy mode)
   {
     iScreenSizeTemp = scr_size;
@@ -1834,6 +1842,10 @@ void print_damage(uint8 *pDest, tBlockHeader *pBlockHeader, int iCarIdx)
     {                                           // Copy each pixel in the current row
       for (j = 0; j < iWidth; ++pDest) {
         byPixel = *pbySourceData++;             // Read source pixel and advance pointer
+        if (pbyDialSkip && pbyDialSkip[pbySourceData - 1 - pbyDialBase]) {
+          *pDest = pbyDialSkip[pbySourceData - 1 - pbyDialBase];  // FAT3D: black under the modern GEAR
+          byPixel = 0;
+        }
         if (byPixel)                          // Skip transparent pixels (value 0)
         {                                       // Check if pixel is damage-mappable (>= 0x31 = 49)
           if (byPixel >= 0x31u) {                                     // Apply damage mapping if damage level allows it
@@ -1863,7 +1875,11 @@ void print_damage(uint8 *pDest, tBlockHeader *pBlockHeader, int iCarIdx)
       while (iXPos < iWidth)                  // Process each column in the current row
       {
         byCurrentPixel = *pbySourceData;
-        if (*pbySourceData) {                                       // Same damage mapping logic as 1:1 mode
+        if (pbyDialSkip && pbyDialSkip[pbySourceData - pbyDialBase]) {
+          *pDest = pbyDialSkip[pbySourceData - pbyDialBase];      // FAT3D: black under the modern GEAR
+          byCurrentPixel = 0;
+        }
+        if (byCurrentPixel) {                                       // Same damage mapping logic as 1:1 mode
           if (*pbySourceData >= 0x31u) {
             if (iDamage >= dam_remap[byCurrentPixel])
               *pDest = byCurrentPixel;
@@ -2493,6 +2509,17 @@ void prt_letter(tBlockHeader *pBlockHeader, char byChar, int *piXPos, int *piYPo
   if (!iFontType)
     iYOffset = font6_offsets[iCharIndex];
   pCharData = &pBlockHeader[iCharIndex];        // Get character data: width, height, bitmap offset (12 bytes per character)
+  {
+    /* FAT3D: modern race HUD (hud_hd.h): the letter is drawn sharp instead. */
+    bool bScaled = scr_size != 64;
+    float fScale = bScaled ? (float)iSavedScrSize / 64.0f : 1.0f;
+    if (hud_hd_text(pBlockHeader, iCharIndex, byChar, *piXPos, *piYPos + (bScaled ? 0 : iYOffset),
+                    fScale, fScale, 0x8F)) {
+      *piXPos += bScaled ? (iSavedScrSize * pCharData->iWidth) >> 6 : pCharData->iWidth;
+      scr_size = iSavedScrSize;
+      return;
+    }
+  }
   if (scr_size != 64)                         // Branch: scr_size == 64 uses simple blitting, != 64 uses scaled rendering
   {                                             // Scaled path
     iScaledCharWidth = pCharData->iWidth;
@@ -2786,6 +2813,13 @@ void prt_lettercol(tBlockHeader *pBlockHeader, char byChar, int *piXPos, int *pi
     pCharBitmap = (uint8 *)pBlockHeader + pBlockHeader[byCharIndex].iDataOffset;// Get pointer to character bitmap data
     iScaleAccum = scr_size;
     iDestY = font6_offsets[byCharIndex] + *piYPos;
+    /* FAT3D: modern race HUD (hud_hd.h): the letter is drawn sharp instead. */
+    if (hud_hd_text(pBlockHeader, byCharIndex, byChar, *piXPos, iDestY,
+                    (float)iSavedScrSize / 64.0f, (float)iSavedScrSize / 64.0f, byColor)) {
+      *piXPos += (iSavedScrSize * iWidth) >> 6;
+      scr_size = iSavedScrSize;
+      return;
+    }
     for (iRowIdx = 0; iRowIdx < iHeight; ++iDestY)// Scaled rendering: outer loop for each row of character
     {
       iDestX = *piXPos;

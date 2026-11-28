@@ -1227,11 +1227,11 @@ static void DrawLookSettings(struct nk_context *pCtx, bool bGPU) {
     }
   }
 
-  /* FAT3D: Martian Mono in place of the 1995 menu font (GPU menus only). */
+  /* FAT3D: modern letters in place of the 1995 menu font and race HUD (GPU only). */
   {
     nk_layout_row_dynamic(pCtx, DEBUG_ROW_H, 1);
     int bFont = (int)g_bModernMenuFont;
-    if (nk_checkbox_label(pCtx, "Modern menu font", &bFont)) {
+    if (nk_checkbox_label(pCtx, "Modern font (menus and HUD)", &bFont)) {
       g_bModernMenuFont = (bool)bFont;
       InputSaveConfig();
     }

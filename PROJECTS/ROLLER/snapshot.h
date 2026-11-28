@@ -31,6 +31,7 @@ typedef struct
   int bGpuStockLook;       // 1 = ROLLER's own GPU look (FAT3D extras off)
   int bGpuNoPack;          // 1 = the player's look without HD textures
   int bGpuOldFont;         // 1 = the player's look with the 1995 menu font
+  int bGpuHud;             // 1 = keep the race HUD (and draw the panel in replays)
   int iGpuLastFrame;       // last replay frame read back, so none is written twice
 } tSnapshotConfig;
 
@@ -93,6 +94,7 @@ int SnapshotParseGpuSize(const char *szSize);
 // "stock" (FAT3D extras off). Returns 0 on success.
 int SnapshotParseGpuLook(const char *szLook);
 int SnapshotGpuActive(void);
+int SnapshotGpuHud(void);   /* FAT3D: GPU snapshot with --snapshot-hud */
 // Called after ROLLER.INI is loaded: hides the FPS counter and, for "stock",
 // turns off everything FAT3D adds to the GPU renderer. No-op without a GPU
 // snapshot.

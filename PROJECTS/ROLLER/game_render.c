@@ -11,6 +11,7 @@
 #include "roller.h"    /* g_fMirrorFov */
 #include "moving.h"    /* replaytype */
 #include "snapshot.h"  /* FAT3D: GPU snapshots */
+#include "hud_hd.h"    /* FAT3D: modern race HUD */
 
 #include <stdlib.h>
 #include <string.h>
@@ -227,6 +228,9 @@ void game_render_begin_frame(GameRenderer *renderer) {
          * position (see game_render_hw_reset_name_tags doc comment). */
         game_render_hw_reset_name_tags();
     }
+    /* FAT3D: modern race HUD (hud_hd.h), GPU renderer only. */
+    hud_hd_frame_begin(renderer->mode == GAME_RENDER_GPU && g_bModernMenuFont &&
+                       scene_render_gpu_hud_hd_ready(renderer->gpu));
     if (renderer->mode == GAME_RENDER_SOFTWARE)
         game_render_sw_begin_frame(renderer->sw);
     else if (renderer->mode == GAME_RENDER_GPU) {
@@ -276,12 +280,22 @@ void game_render_end_frame(GameRenderer *renderer) {
         scene_render_gpu_set_black_backdrop(renderer->gpu, bFireworks);
         /* FAT3D: GPU snapshots are screenshots of the scene; the demo replays'
          * "press a key to play" banner would cover it. */
-        if (SnapshotGpuActive() && scrbuf)
+        bool bHudCleared = SnapshotGpuActive() && !SnapshotGpuHud() && scrbuf;
+        if (bHudCleared)
             memset(scrbuf, 0, (size_t)iHudW * (size_t)iHudH);
         scene_render_gpu_set_hud_buffer(renderer->gpu,
                                         scrbuf,
                                         iHudW,
                                         iHudH);
+        {
+            /* FAT3D: this frame's modern HUD glyphs (hud_hd.h). */
+            int iCoverW = 0, iCoverH = 0;
+            const uint8 *pbyCover = hud_hd_coverage(&iCoverW, &iCoverH);
+            if (iCoverW != iHudW || iCoverH != iHudH)
+                pbyCover = NULL;
+            scene_render_gpu_set_hud_hd(renderer->gpu, hud_hd_items(),
+                                        bHudCleared ? 0 : hud_hd_count(), pbyCover);
+        }
         if (SnapshotGpuActive()) {
             /* FAT3D: GPU snapshots have no window; requested replay frames are
              * read back at a fixed size, the rest are just submitted. */
@@ -1207,6 +1221,9 @@ void game_render_sprite(GameRenderer *renderer, int slot, int blockIdx,
 
 void game_render_print_block(GameRenderer *renderer, int slot, int blockIdx,
                              uint8 *pDest) {
+    /* FAT3D: modern race HUD (hud_hd.h): panel pictures drawn sharp instead. */
+    if (slot == 2 && hud_hd_panel(blockIdx, pDest))
+        return;
     game_render_sw_print_block(renderer->sw, slot, blockIdx, pDest);
 }
 
@@ -1340,21 +1357,23 @@ void game_render_hud_message_begin(GameRenderer *renderer) {
     /* Same buffer and size game_render_end_frame hands the GPU HUD; the
      * replay panel draws the HUD unscaled anyway. */
     if (!renderer || renderer->mode != GAME_RENDER_GPU || !renderer->gpu || (game_req && replaytype == 2)) return;
-    if (SnapshotGpuActive()) return;   /* FAT3D: no HUD in GPU snapshots (see game_render_end_frame) */
+    if (SnapshotGpuActive() && !SnapshotGpuHud()) return;   /* FAT3D: no HUD in GPU snapshots (see game_render_end_frame) */
     int iHudW = renderer->hudW > 0 ? renderer->hudW : (XMAX > 0 ? XMAX : 640);
     int iHudH = renderer->hudH > 0 ? renderer->hudH : (YMAX > 0 ? YMAX : 400);
     scene_render_gpu_hud_message_begin(renderer->gpu, scrbuf, iHudW, iHudH);
+    hud_hd_set_layer(HUD_HD_LAYER_MESSAGE);
 }
 
 void game_render_hud_map_begin(GameRenderer *renderer) {
     if (!renderer || renderer->mode != GAME_RENDER_GPU || !renderer->gpu || (game_req && replaytype == 2)) return;
-    if (SnapshotGpuActive()) return;
+    if (SnapshotGpuActive() && !SnapshotGpuHud()) return;
     int iHudW = renderer->hudW > 0 ? renderer->hudW : (XMAX > 0 ? XMAX : 640);
     int iHudH = renderer->hudH > 0 ? renderer->hudH : (YMAX > 0 ? YMAX : 400);
     scene_render_gpu_hud_map_begin(renderer->gpu, scrbuf, iHudW, iHudH);
 }
 
 void game_render_hud_layer_end(GameRenderer *renderer) {
+    hud_hd_set_layer(HUD_HD_LAYER_MAIN);
     if (renderer && renderer->gpu) scene_render_gpu_hud_layer_end(renderer->gpu);
 }
 
@@ -1370,11 +1389,13 @@ bool game_render_hud_menu_begin(GameRenderer *renderer) {
     int iHudW = renderer->hudW > 0 ? renderer->hudW : (XMAX > 0 ? XMAX : 640);
     int iHudH = renderer->hudH > 0 ? renderer->hudH : (YMAX > 0 ? YMAX : 400);
     scene_render_gpu_hud_message_begin(renderer->gpu, scrbuf, iHudW, iHudH);
+    hud_hd_set_layer(HUD_HD_LAYER_MESSAGE);
     return true;
 }
 
 void game_render_hud_menu_end(GameRenderer *renderer) {
     g_bPauseBlankDone = 0;
+    hud_hd_set_layer(HUD_HD_LAYER_MAIN);
     if (renderer && renderer->gpu) scene_render_gpu_hud_layer_end(renderer->gpu);
 }
 

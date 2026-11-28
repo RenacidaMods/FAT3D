@@ -2,6 +2,7 @@
 #define SCENE_RENDER_GPU_H
 
 #include "scene_render_types.h"
+#include "hud_hd.h"   /* FAT3D: HudHDItem */
 #include "debug_overlay.h"
 #include "sound.h"    /* tColor, pal_addr */
 
@@ -212,6 +213,14 @@ void scene_render_gpu_set_cull_mode(SceneRendererGPU *r, int mode);
 
 /* level: 0=off, 1=2x, 2=4x, 3=8x */
 void scene_render_gpu_set_msaa(SceneRendererGPU *r, int level);
+
+/* FAT3D: modern race HUD (hud_hd.h). hud_hd_ready loads the HUD letters and
+ * their pipeline once and says whether they're available; set_hud_hd hands
+ * over this frame's listed glyphs (valid until end_frame) and the HUD pixels
+ * they cover (for HUD scale's pieces, or NULL). */
+bool scene_render_gpu_hud_hd_ready(SceneRendererGPU *r);
+void scene_render_gpu_set_hud_hd(SceneRendererGPU *r, const HudHDItem *items, int count,
+                                 const uint8 *cover);
 
 void scene_render_gpu_set_hud_buffer(SceneRendererGPU *r,
                                      uint8 *buf, int w, int h);

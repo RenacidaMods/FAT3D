@@ -333,6 +333,13 @@ int SnapshotGpuActive(void)
   return g_bSnapshotMode && g_SnapshotConfig.szGpuBackend[0] != '\0';
 }
 
+/* FAT3D: --snapshot-hud keeps the race HUD in GPU snapshots and draws the
+ * race panel in replays too, so the HUD can be checked headlessly. */
+int SnapshotGpuHud(void)
+{
+  return SnapshotGpuActive() && g_SnapshotConfig.bGpuHud;
+}
+
 //-------------------------------------------------------------------------------------------------
 
 void SnapshotApplyGpuLook(void)

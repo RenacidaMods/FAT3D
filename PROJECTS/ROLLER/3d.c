@@ -3088,6 +3088,9 @@ int main(int argc, const char **argv, const char **envp)
         return 1;
       }
       consumed = 2;
+    } else if (strcmp(argv[i], "--snapshot-hud") == 0) {
+      g_SnapshotConfig.bGpuHud = 1;   /* FAT3D: keep the race HUD in GPU snapshots */
+      consumed = 1;
     } else if (strcmp(argv[i], "--snapshot-look") == 0) {
       if (i + 1 >= argc || SnapshotParseGpuLook(argv[i + 1]) != 0) {
         cli_fprintf(stderr, "ERROR: '--snapshot-look' expects ini, nopack, oldfont or stock\n");
@@ -5351,12 +5354,12 @@ void game_copypic(uint8 *pSrc, uint8 *pDest, int iCarIdx)
     }
   DRAW_EFFECTS_AND_PANEL:
     draw_smoke(pSrc, iCarIdx);
-    if (replaytype != 2 && (textures_off & 0x20) == 0)
+    if ((replaytype != 2 || SnapshotGpuHud()) && (textures_off & 0x20) == 0)
       test_panel(pSrc, iCarIdx);
     goto RENDER_UI_ELEMENTS;
   }
 HANDLE_SPECIAL_MODES:
-  if (replaytype == 2 && !intro)              // Handle replay mode display
+  if (replaytype == 2 && !intro && !SnapshotGpuHud()) // Handle replay mode display
     displayreplay();
   if (game_req)                               // Handle game menu requests and exit confirmation
   {
