@@ -773,7 +773,8 @@ void RaceResultEnter(void)
 
   // Display "Result" header text
   iTextBaseY = 49;
-  display_block(scrbuf, front_vga[1], 0, 130, 3, -1);
+  if (!picture_text_title(front_vga[1], 0, 130, 3)) /* FAT3D: modern title */
+    display_block(scrbuf, front_vga[1], 0, 130, 3, -1);
 
   if (numcars > 0) {
     iBytesToCopy = 4 * numcars;
@@ -1107,7 +1108,8 @@ void TimeTrialsEnter(int iDriverIdx)
   memcpy(&pbyScreenBuffer[4 * uiDwordCount], &pResultBitmap->iWidth + uiDwordCount, byRemainder & 3);
 
   // Display "Time Trials" header text
-  display_block(scrbuf, front_vga[1], 4, 157, 5, -1);
+  if (!picture_text_title(front_vga[1], 4, 157, 5)) /* FAT3D: modern title */
+    display_block(scrbuf, front_vga[1], 4, 157, 5, -1);
 
   // Display current driver info: name, company, car sprite
   sprintf(buffer, "%s", driver_names[iDriverIdx]);
@@ -1554,7 +1556,8 @@ void ChampionshipStandingsEnter(void)
 
   // Display "Championship Standings" header text
   iTextBaseY = 49;
-  display_block(scrbuf, front_vga[1], 1, 127, 4, -1);
+  if (!picture_text_title(front_vga[1], 1, 127, 4)) /* FAT3D: modern title */
+    display_block(scrbuf, front_vga[1], 1, 127, 4, -1);
 
   // Initialize display loop variables for showing sorted standings
   iDisplayCount = 0;
@@ -1814,7 +1817,8 @@ void TeamStandingsEnter(void)
 
   // Display team standings table
   iDisplayY = 49;
-  display_block(scrbuf, front_vga[1], 2, 157, 3, -1);// header
+  if (!picture_text_title(front_vga[1], 2, 157, 3)) /* FAT3D: modern title */
+    display_block(scrbuf, front_vga[1], 2, 157, 3, -1);// header
   iTeamIter = 0;
   szPosition = race_posn[0];
   do
@@ -1977,7 +1981,8 @@ static void ShowLapRecordsDrawPage(int iFirstRecordIdx, int iLastRecordIdx)
   // Display records
   iTextY = 49;
   iRecordIdx = iFirstRecordIdx;
-  display_block(scrbuf, front_vga[1], 3, 142, 2, -1);
+  if (!picture_text_title(front_vga[1], 3, 142, 2)) /* FAT3D: modern title */
+    display_block(scrbuf, front_vga[1], 3, 142, 2, -1);
   iArrayIdx = iFirstRecordIdx;
   iCarY = 46;
   iKillIconY = 45;

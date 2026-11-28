@@ -31,6 +31,12 @@ ATLAS_W = 2048
 # The 1995 fonts are all capitals and some ASCII codes hold special symbols,
 # so only letters, digits and plain punctuation are replaced.
 CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:;!?'\"-()/%&+=#*"
+# Set 4: the results screens' painted titles (tabtext.bm blocks 0-4), as
+# whole words in Oswald Regular (stretched wide it matches the 1995 strokes;
+# heavier weights come out too bold); the game stretches each to the 1995 title's
+# letters. Code '0' + block number.
+TITLE_TTF = os.path.join(HERE, "fonts", "oswald", "Oswald-Regular.ttf")
+TITLES = ["RACE RESULTS", "CHAMPIONSHIP", "TEAM TABLE", "LAP RECORDS", "TIME TRIALS"]
 # The font's zero has a dot in it; the original's is plain, so 0 uses the O.
 DRAW_AS = {"0": "O"}
 
@@ -45,6 +51,41 @@ def make_font(axes):
     f = ImageFont.truetype(TTF, round(size * 4) / 4)
     f.set_variation_by_axes(axes)
     return f
+
+
+def stem_width(f):
+    """Width of the H's left upright, in pixels."""
+    m = f.getmask("H")
+    w, h = m.size
+    row = [m.getpixel((x, h // 4)) for x in range(w)]  # above the crossbar
+    xs = [x for x, v in enumerate(row) if v > 127]
+    if not xs:
+        return max(2, CAP // 6)
+    n = 1
+    while xs[0] + n < w and row[xs[0] + n] > 127:
+        n += 1
+    return n
+
+
+def render_bar_i(f):
+    """A plain I: an upright as wide as the font's own strokes, capital high,
+    centred in the advance. Martian Mono's I has slab serifs, which look
+    wrong squeezed into the 1995 font's narrow I."""
+    stem = stem_width(f)
+    adv = advance(f)
+    x0 = (adv - stem) // 2
+    im = Image.new("L", (stem, CAP), 255)
+    return im, (x0, -CAP, x0 + stem, 0)
+
+
+def render_title(f, text):
+    """A whole title word, cropped to its ink; its box has the bottom on the
+    baseline (the game stretches it to the 1995 title's letters)."""
+    im = Image.new("L", (int(f.getlength(text)) + 200, 300), 0)
+    ImageDraw.Draw(im).text((50, 50), text, font=f, fill=255)
+    x0, y0, x1, y1 = im.getbbox()
+    ink = im.crop((x0, y0, x1, y1))
+    return ink, (0, -ink.height, ink.width, 0)
 
 
 def render(f, ch, grow=0):
@@ -70,15 +111,22 @@ def main():
     narrow, wide, bold = make_font(NARROW), make_font(WIDE), make_font(BOLD)
     sets = [(0, narrow, 0), (1, wide, 0), (2, wide, OUTLINE), (3, bold, 0)]
     cells, x, y, row_h = [], 0, 0, 0
-    for var, f, grow in sets:
-        for ch in CHARS:
+    items = [(var, f, grow, ch) for var, f, grow in sets for ch in CHARS]
+    title_font = ImageFont.truetype(TITLE_TTF, 100)
+    items += [(4, title_font, 0, str(i)) for i in range(len(TITLES))]
+    for var, f, grow, ch in items:
+        if var == 4:
+            ink, box = render_title(f, TITLES[int(ch)])
+        elif var == 0 and ch == "I":
+            ink, box = render_bar_i(f)
+        else:
             ink, box = render(f, ch, grow)
-            cw, chh = ink.width + 2 * MARGIN, ink.height + 2 * MARGIN
-            if x + cw > ATLAS_W:
-                x, y, row_h = 0, y + row_h, 0
-            cells.append((var, ch, ink, box, x, y))
-            x += cw
-            row_h = max(row_h, chh)
+        cw, chh = ink.width + 2 * MARGIN, ink.height + 2 * MARGIN
+        if x + cw > ATLAS_W:
+            x, y, row_h = 0, y + row_h, 0
+        cells.append((var, ch, ink, box, x, y))
+        x += cw
+        row_h = max(row_h, chh)
     atlas_h = y + row_h
     alpha = Image.new("L", (ATLAS_W, atlas_h), 0)
     glyphs = []
@@ -102,8 +150,9 @@ def main():
          "#define MENU_FONT_HD_WIDE 1       /* weight %d, width %d: big outlined font */" % tuple(WIDE),
          "#define MENU_FONT_HD_WIDE_OUTLINE 2",
          "#define MENU_FONT_HD_BOLD 3       /* weight %d, width %d: big condensed fonts */" % tuple(BOLD),
-         "#define MENU_FONT_HD_SETS 4",
-         "static const short menu_font_hd_advance[MENU_FONT_HD_SETS] = {%d, %d, %d, %d};"
+         "#define MENU_FONT_HD_TITLE 4      /* results titles, whole words: code '0' + tabtext block */",
+         "#define MENU_FONT_HD_SETS 5",
+         "static const short menu_font_hd_advance[MENU_FONT_HD_SETS] = {%d, %d, %d, %d, 0};"
          % (advance(narrow), advance(wide), advance(wide), advance(bold)), "",
          "/* set, character; ax, ay: top-left of the ink in the atlas (the margin is",
          " * round it); x0, y0, x1, y1: the ink box from the pen position and baseline",

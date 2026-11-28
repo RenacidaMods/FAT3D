@@ -1637,7 +1637,12 @@ bool menu_render_gpu_present_picture(MenuRendererGPU *r, const uint8 *indexed, c
         uint8 *px = SDL_MapGPUTransferBuffer(r->device, r->pictureTransfer, true);
         if (px) {
             for (Uint32 i = 0; i < W * H; i++) {
-                const tColor *c = &pal[indexed[i]];
+                /* The 1995 results backgrounds (result.bm and friends) have a
+                 * damaged last column, stray specks of other colours; scaled
+                 * up they show as a dotted line down the right edge. That
+                 * column is drawn as a copy of the one beside it. */
+                Uint32 src = (i % W == W - 1) ? i - 1 : i;
+                const tColor *c = &pal[indexed[src]];
                 px[i * 4 + 0] = (uint8)((c->byR * 255) / 63);
                 px[i * 4 + 1] = (uint8)((c->byG * 255) / 63);
                 px[i * 4 + 2] = (uint8)((c->byB * 255) / 63);
@@ -1657,6 +1662,19 @@ bool menu_render_gpu_present_picture(MenuRendererGPU *r, const uint8 *indexed, c
         int n = picture_text_count();
         if (n > 0 && FontHDLoad(r)) {
             for (int i = 0; i < n; ) {
+                if (g[i].byKind == PICTURE_TEXT_TITLE) {
+                    /* A results title: the whole word stretched to the 1995 letters. */
+                    const MenuFontHDGlyph *hd = FontHDGlyph(MENU_FONT_HD_TITLE, NULL, g[i].ch);
+                    if (hd && hd->x1 > hd->x0 && hd->y1 > hd->y0) {
+                        float sx = (float)g[i].nCellW / (float)(hd->x1 - hd->x0);
+                        float sy = (float)g[i].nCap / (float)(hd->y1 - hd->y0);
+                        float cr, cg, cb;
+                        FontHDColour(pal, g[i].byColour, &cr, &cg, &cb);
+                        FontHDEmit(r, hd, (float)g[i].nCellX, (float)g[i].nBaseY, sx, sy, cr, cg, cb);
+                    }
+                    i++;
+                    continue;
+                }
                 if (g[i].byKind == PICTURE_TEXT_BOLD) {
                     int j = i + 1;
                     while (j < n && g[j].nLine == g[i].nLine) j++;

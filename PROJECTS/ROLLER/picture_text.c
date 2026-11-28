@@ -4,6 +4,7 @@
 #include "frontend.h" /* font2_ascii, font4_ascii */
 #include "roller.h"   /* g_bModernMenuFont, g_iCRTFilterMode, GetMenuRenderer */
 #include "menu_render.h"
+#include "3d.h"     /* palette */
 #if !defined(IS_WASM)
 #include "menu_render_gpu.h"
 #endif
@@ -34,6 +35,12 @@ int picture_text_count(void) { return s_bScreen ? s_iCount : 0; }
 const PictureTextGlyph *picture_text_glyphs(void) { return s_glyphs; }
 
 #if defined(IS_WASM)
+
+bool picture_text_title(tBlockHeader *pSheet, int iIdx, int iX, int iY)
+{
+  (void)pSheet; (void)iIdx; (void)iX; (void)iY;
+  return false;
+}
 
 bool picture_text_capture(tBlockHeader *pFont, const char *szText,
                           const char *mappingTable, int *pCharVOffsets,
@@ -84,6 +91,46 @@ static void BlockInk(tBlockHeader *pFont, int iIdx, int *pL, int *pT, int *pR, i
       if (y > *pB) *pB = y;
     }
   }
+}
+
+bool picture_text_title(tBlockHeader *pSheet, int iIdx, int iX, int iY)
+{
+  if (!s_bScreen || !g_bModernMenuFont || g_iCRTFilterMode != 0 || !pSheet || iIdx < 0 || iIdx > 4)
+    return false;
+  if (!menu_render_picture_ready(GetMenuRenderer()) || s_iCount >= PICTURE_TEXT_MAX)
+    return false;
+  /* The letters are the block's light pixels (white); their main colour is
+   * kept as the tint, so the title fades with the screen's palette. */
+  const tBlockHeader *pBlock = &pSheet[iIdx];
+  const uint8 *pPx = (const uint8 *)pSheet + pBlock->iDataOffset;
+  int l = pBlock->iWidth, t = pBlock->iHeight, r = -1, b = -1;
+  int aiCount[256] = {0};
+  for (int y = 0; y < pBlock->iHeight; y++) {
+    for (int x = 0; x < pBlock->iWidth; x++) {
+      uint8 c = pPx[y * pBlock->iWidth + x];
+      if (palette[c].byR + palette[c].byG + palette[c].byB < 160) continue;
+      aiCount[c]++;
+      if (x < l) l = x;
+      if (x > r) r = x;
+      if (y < t) t = y;
+      if (y > b) b = y;
+    }
+  }
+  if (r < l) return false;
+  int iBest = 0;
+  for (int c = 1; c < 256; c++)
+    if (aiCount[c] > aiCount[iBest]) iBest = c;
+  PictureTextGlyph *g = &s_glyphs[s_iCount++];
+  memset(g, 0, sizeof(*g));
+  g->ch = (char)('0' + iIdx);
+  g->byColour = (uint8)iBest;
+  g->byKind = PICTURE_TEXT_TITLE;
+  g->nLine = s_nLine++;
+  g->nCellX = (short)(iX + l);
+  g->nCellW = (short)(r - l + 1);
+  g->nBaseY = (short)(iY + b + 1);
+  g->nCap = (short)(b - t + 1);
+  return true;
 }
 
 bool picture_text_capture(tBlockHeader *pFont, const char *szText,

@@ -93,6 +93,27 @@ def fill_rows(stops, top, bottom, height):
     return rows
 
 
+def render_bar(font, outline, stops):
+    """A plain I for the tiny text: an upright as wide as the font's own
+    strokes, capital high. Martian Mono's I has slab serifs, which look wrong
+    squeezed into the 1995 tiny font's 1-pixel I."""
+    m = font.getmask("H")
+    w, h = m.size
+    row = [m.getpixel((x, h // 4)) for x in range(w)]  # above the crossbar
+    xs = [x for x, v in enumerate(row) if v > 127]
+    stem = 1
+    while xs and xs[0] + stem < w and row[xs[0] + stem] > 127:
+        stem += 1
+    box = font.getmask("H").getbbox()
+    cap = box[3] - box[1]
+    rows = fill_rows(stops, 0, cap, cap)
+    face = Image.new("RGB", (stem, cap))
+    face.putdata([rows[y] for y in range(cap) for _ in range(stem)])
+    out = Image.new("RGBA", (stem, cap), (0, 0, 0, 0))
+    out.paste(face, (0, 0))
+    return out
+
+
 def render(font, text, outline, stops):
     """The styled glyph, cropped to its ink (outline included), as RGBA."""
     pad = outline + 4
@@ -127,7 +148,10 @@ def main():
                 wspec, wstops = WORD_STYLE[code]
                 cells.append((set_id, code, render(make_font(wspec, cap), text, outline, wstops)))
             else:
-                cells.append((set_id, code, render(font, text, outline, stops)))
+                if set_id == 5 and code == "I":
+                    cells.append((set_id, code, render_bar(font, outline, stops)))
+                else:
+                    cells.append((set_id, code, render(font, text, outline, stops)))
     x = y = row_h = 0
     placed = []
     for set_id, code, im in cells:

@@ -21,7 +21,8 @@
 
 enum {
   PICTURE_TEXT_PLAIN = 0, /* font2 (the list font): one letter in its old block */
-  PICTURE_TEXT_BOLD = 1   /* font4 / font5 (big condensed): laid out a whole line at a time */
+  PICTURE_TEXT_BOLD = 1,  /* font4 / font5 (big condensed): laid out a whole line at a time */
+  PICTURE_TEXT_TITLE = 2  /* a painted title (tabtext.bm): ch '0' + block, the box its letters */
 };
 
 typedef struct {
@@ -41,6 +42,13 @@ void picture_text_end(void);    /* the screen has finished */
 bool picture_text_screen(void); /* a picture screen is up */
 int picture_text_count(void);
 const PictureTextGlyph *picture_text_glyphs(void);
+
+/* A painted results title (tabtext.bm block iIdx, 0-4) at (iX, iY): true if
+ * it's listed to be drawn in the modern font (the caller then skips the block,
+ * so the screen's own background shows behind the new letters). Title boxes:
+ * nCellX, nCellW = the letters' left edge and width, nBaseY = their bottom,
+ * nCap = their height. */
+bool picture_text_title(tBlockHeader *pSheet, int iIdx, int iX, int iY);
 
 /* Called by front_text. True if it drew the line (the modern letters listed,
  * the rest drawn into the picture), false to draw it the 1995 way. */
