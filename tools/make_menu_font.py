@@ -271,4 +271,5 @@ def main():
     print("glyphs %d, atlas %dx%d, png %d bytes -> %s" % (len(glyphs), ATLAS_W, atlas_h, len(png), OUT))
 
 
-main()
+if __name__ == "__main__":   # make_hud_font.py imports render_skull
+    main()

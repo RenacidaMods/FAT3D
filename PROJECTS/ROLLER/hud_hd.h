@@ -56,6 +56,9 @@ bool hud_hd_text(tBlockHeader *pSheet, int iIdx, char ch, int iX, int iY,
                  float fSX, float fSY, uint8 byTint);
 /* A panel picture (rev_vga[2] block idx) printed at pDest, scr_size scaled. */
 bool hud_hd_panel(int iIdx, uint8 *pDest);
+/* A rev_vga[4] picture printed at pDest, scr_size scaled: takes the kill
+ * skull (block 8) and draws the modern skull instead. */
+bool hud_hd_icon(int iIdx, uint8 *pDest);
 /* The rev dial (rev_vga[2] block 0) printed at pDest: lists GEAR and returns
  * a mask (one byte per dial pixel: 0 = draw as usual, else the colour to draw
  * instead, the band's black under GEAR), or NULL. */

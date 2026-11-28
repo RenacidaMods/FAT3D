@@ -18,6 +18,10 @@ Sets (fonts chosen from the font mock-ups):
   6 SMALL    Saira Extra Condensed ExtraBold: the small text (FONT6), white,
              with its lower-case y as Y (the 1995 font's Y has that shape);
              tinted at run time where the game recolours it
+  7 SKULL    the kill skull, the same drawing as the results screens' skull
+             (make_menu_font.render_skull) in its four white layers: 's'
+             outline, 'b' crossbones, 'S' skull, 'h' shading, tinted at run
+             time with the 1995 kill icon's own colours
   Sets 5 and 6 have no baked outline: they are stretched a lot sideways, which
   would thicken a baked outline at the sides, so the game draws their outline
   itself, the same thickness all round.
@@ -27,6 +31,7 @@ All fonts are under the SIL Open Font License 1.1 (OFL.txt beside each one in
 tools/fonts).
 """
 import io, os
+from make_menu_font import render_skull
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -152,6 +157,10 @@ def main():
                     cells.append((set_id, code, render_bar(font, outline, stops)))
                 else:
                     cells.append((set_id, code, render(font, text, outline, stops)))
+    for code, (mask, _box) in render_skull().items():   # white, see-through where the layer isn't
+        layer = Image.new("RGBA", mask.size, (255, 255, 255, 0))
+        layer.putalpha(mask)
+        cells.append((7, code, layer))
     x = y = row_h = 0
     placed = []
     for set_id, code, im in cells:
@@ -181,11 +190,12 @@ def main():
          "#define HUD_FONT_HD_BIG 4      /* zooming messages (FONT3) */",
          "#define HUD_FONT_HD_MINI 5     /* tiny text (MINITEXT) */",
          "#define HUD_FONT_HD_SMALL 6    /* small text (FONT6) */",
-         "#define HUD_FONT_HD_SETS 7",
+         "#define HUD_FONT_HD_SKULL 7    /* kill skull layers: s outline, b bones, S skull, h shading */",
+         "#define HUD_FONT_HD_SETS 8",
          "/* How far each set's outline (and its soft edge) reaches past the letter",
          " * face, in atlas pixels: face-fitted glyphs put their face on the 1995 face. */",
          "static const short hud_font_hd_outline[HUD_FONT_HD_SETS] = {%s};"
-         % ", ".join(str(o + 1 if o else 0) for _, _, _, o, _, _ in SETS), "",
+         % ", ".join([str(o + 1 if o else 0) for _, _, _, o, _, _ in SETS] + ["0"]), "",
          "/* set, code; ax, ay, w, h: the glyph's ink (outline included) in the atlas. */",
          "typedef struct { unsigned char set; char code; short ax, ay, w, h; } HudFontHDGlyph;", "",
          "static const HudFontHDGlyph hud_font_hd_glyphs[] = {"]

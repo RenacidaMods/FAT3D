@@ -1244,6 +1244,8 @@ void game_render_print_block(GameRenderer *renderer, int slot, int blockIdx,
     /* FAT3D: modern race HUD (hud_hd.h): panel pictures drawn sharp instead. */
     if (slot == 2 && hud_hd_panel(blockIdx, pDest))
         return;
+    if (slot == 4 && hud_hd_icon(blockIdx, pDest))
+        return;
     game_render_sw_print_block(renderer->sw, slot, blockIdx, pDest);
 }
 

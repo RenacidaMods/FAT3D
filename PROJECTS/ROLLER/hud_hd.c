@@ -7,7 +7,7 @@
 
 /* Glyph sets in hud_font_hd.h (tools/make_hud_font.py). */
 enum { SET_CHROME = 0, SET_SPEED = 1, SET_GEARNUM = 2, SET_WORD = 3,
-       SET_BIG = 4, SET_MINI = 5, SET_SMALL = 6 };
+       SET_BIG = 4, SET_MINI = 5, SET_SMALL = 6, SET_SKULL = 7 };
 
 #define HUD_HD_MAX 512
 
@@ -54,6 +54,7 @@ bool hud_hd_text(tBlockHeader *pSheet, int iIdx, char ch, int iX, int iY,
   return false;
 }
 bool hud_hd_panel(int iIdx, uint8 *pDest) { (void)iIdx; (void)pDest; return false; }
+bool hud_hd_icon(int iIdx, uint8 *pDest) { (void)iIdx; (void)pDest; return false; }
 const uint8 *hud_hd_dial(uint8 *pDest, tBlockHeader *pDial) { (void)pDest; (void)pDial; return NULL; }
 
 #else
@@ -229,6 +230,51 @@ bool hud_hd_panel(int iIdx, uint8 *pDest)
 }
 
 /* GEAR on the rev dial: grey letters on its black band. */
+/* The kill skull (rev_vga[4] block 8): the results screens' modern skull,
+ * its four layers tinted with the 1995 icon's own colours: its lightest (the
+ * skull), its darkest (the outline) and the commonest in between (the bones
+ * and shading), as picture_text_skull does on the results screens. */
+bool hud_hd_icon(int iIdx, uint8 *pDest)
+{
+  if (iIdx != 8 || !s_bActive || !rev_vga[4] || !screen_pointer || !pDest || winw <= 0) return false;
+  ptrdiff_t off = pDest - screen_pointer;
+  if (off < 0) return false;
+  int iX = (int)(off % winw), iY = (int)(off / winw);
+  float s = (float)scr_size / 64.0f;
+  const tBlockHeader *pBlock = &rev_vga[4][iIdx];
+  const uint8 *pPx = (const uint8 *)rev_vga[4] + pBlock->iDataOffset;
+  int aiCount[256] = {0};
+  for (int i = 0; i < pBlock->iWidth * pBlock->iHeight; i++)
+    if (pPx[i]) aiCount[pPx[i]]++;
+  int iLight = -1, iDark = -1, iLightSum = -1, iDarkSum = 1000;
+  for (int c = 1; c < 256; c++) {
+    if (!aiCount[c]) continue;
+    int iSum = palette[c].byR + palette[c].byG + palette[c].byB;
+    if (iSum > iLightSum) { iLightSum = iSum; iLight = c; }
+    if (iSum < iDarkSum) { iDarkSum = iSum; iDark = c; }
+  }
+  if (iLight < 0) return false;
+  int iMid = iLight, iMidCount = 0;
+  for (int c = 1; c < 256; c++) {
+    int iSum = palette[c].byR + palette[c].byG + palette[c].byB;
+    if (aiCount[c] > iMidCount && iSum > iDarkSum + 30 && iSum < iLightSum - 20) { iMidCount = aiCount[c]; iMid = c; }
+  }
+  int l, t, r, b;
+  if (!Ink(pBlock, pPx, false, 0, pBlock->iHeight - 1, &l, &t, &r, &b)) return false;
+  static const char acLayer[4] = { 's', 'b', 'S', 'h' };
+  const int aiTint[4] = { iDark, iMid, iLight, iMid };
+  int iFirst = s_iCount;
+  for (int k = 0; k < 4; k++) {
+    if (!Add(SET_SKULL, acLayer[k], iX + l * s, iY + t * s, iX + (r + 1) * s, iY + (b + 1) * s,
+             (unsigned short)aiTint[k], false, 0.0f)) {
+      s_iCount = iFirst;   /* all four layers or none */
+      return false;
+    }
+  }
+  Cover((float)iX, (float)iY, iX + pBlock->iWidth * s, iY + pBlock->iHeight * s);
+  return true;
+}
+
 #define DIAL_GEAR_X0 49
 #define DIAL_GEAR_Y0 53
 #define DIAL_GEAR_X1 62
