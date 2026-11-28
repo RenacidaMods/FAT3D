@@ -3657,6 +3657,84 @@ void scene_render_gpu_begin_frame(SceneRendererGPU *r)
 }
 
 /* --------------------------------------------------------------------------
+ * FAT3D: textures a frame needs, made before the frame records any drawing.
+ *
+ * SDL_CreateGPUTexture submits a small command buffer of its own, and on
+ * Vulkan any submit can run SDL's memory defragmentation, which moves
+ * textures and buffers to new memory. A command buffer still being recorded
+ * keeps using the old ones (libsdl-org/SDL#16685): when ambient occlusion
+ * created its working texture part-way through a frame, defragmentation
+ * moved textures the frame had already bound, and the whole picture came
+ * out scrambled (track 1 with no texture pack, 1700 pixels wide and up,
+ * where its ~740 small tile textures and the bigger frame buffers fragment
+ * memory). So the textures end_frame would otherwise make mid-frame are made
+ * here, before anything of the frame's drawing is recorded; the code further
+ * down then finds them ready.
+ * -------------------------------------------------------------------------- */
+static void prepare_frame_textures(SceneRendererGPU *r, int renderW, int renderH,
+                                   bool useMSAA, bool bExact)
+{
+    /* Ambient occlusion (drawn after the sign depth copy, so non-MSAA only). */
+    if (!useMSAA && r->ssaoEnabled && !bExact && r->signDepthPipeline
+            && r->signBkDepthPipeline && r->signDepthCopyTex) {
+        if (!r->ssao && !r->ssaoCreateFailed) {
+            r->ssao = ssao_create(r->device, r->colorTargetFormat);
+            r->ssaoCreateFailed = (r->ssao == NULL);
+        }
+        if (r->ssao)
+            ssao_prepare(r->ssao, (Uint32)renderW, (Uint32)renderH);
+    }
+
+    /* The HUD layer's texture, and the HUD scale layers' textures. */
+    if (r->hudSrcBuf && r->hudSrcW > 0 && r->hudSrcH > 0) {
+        int hw = r->hudSrcW, hh = r->hudSrcH;
+        Uint32 sz = (Uint32)(hw * hh * 4);
+        if (!r->hudOverlayTex || r->hudTexW != hw || r->hudTexH != hh) {
+            if (r->hudOverlayTex) {
+                SDL_ReleaseGPUTexture(r->device, r->hudOverlayTex);
+                r->hudOverlayTex = NULL;
+            }
+            if (r->hudXfer) {
+                SDL_ReleaseGPUTransferBuffer(r->device, r->hudXfer);
+                r->hudXfer = NULL;
+            }
+            SDL_GPUTextureCreateInfo ti = {
+                .type = SDL_GPU_TEXTURETYPE_2D,
+                .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                .width = (Uint32)hw, .height = (Uint32)hh,
+                .layer_count_or_depth = 1, .num_levels = 1,
+                .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER
+            };
+            r->hudOverlayTex = SDL_CreateGPUTexture(r->device, &ti);
+            SDL_GPUTransferBufferCreateInfo tbi = {
+                .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = sz
+            };
+            r->hudXfer = SDL_CreateGPUTransferBuffer(r->device, &tbi);
+            r->hudTexW = hw;
+            r->hudTexH = hh;
+        }
+        for (int l = 0; l < SCENE_GPU_HUD_LAYERS; l++) {
+            if (r->hudLayerUsed[l] && r->hudLayerW == hw && r->hudLayerH == hh && !r->hudLayerTex[l]) {
+                SDL_GPUTextureCreateInfo mti = {
+                    .type = SDL_GPU_TEXTURETYPE_2D,
+                    .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                    .width = (Uint32)hw, .height = (Uint32)hh,
+                    .layer_count_or_depth = 1, .num_levels = 1,
+                    .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER
+                };
+                r->hudLayerTex[l] = SDL_CreateGPUTexture(r->device, &mti);
+                if (!r->hudLayerXfer[l]) {
+                    SDL_GPUTransferBufferCreateInfo mtbi = {
+                        .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = sz
+                    };
+                    r->hudLayerXfer[l] = SDL_CreateGPUTransferBuffer(r->device, &mtbi);
+                }
+            }
+        }
+    }
+}
+
+/* --------------------------------------------------------------------------
  * FAT3D: modern race HUD (hud_hd.h)
  *
  * The game lists the HUD glyphs it left out of the HUD layer; each is drawn
@@ -4191,6 +4269,7 @@ static bool scene_render_gpu_end_frame_internal(SceneRendererGPU *r,
     bool useMSAA = r->msaaSampleCount > SDL_GPU_SAMPLECOUNT_1;
     if (useMSAA) ensure_msaa_textures(r, renderW, renderH);
     if (useMSAA && (!r->msaaTex || !r->msaaDepthTex)) useMSAA = false;
+    prepare_frame_textures(r, renderW, renderH, useMSAA, bExact);   /* FAT3D */
 
     /* Sort + physically repack BEFORE uploading -- the upload below just
      * copies r->vertices as-is, so reordering it afterward would be too

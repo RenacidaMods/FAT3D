@@ -24,6 +24,11 @@ typedef struct {
 SSAOPass *ssao_create(SDL_GPUDevice *device, SDL_GPUTextureFormat colorFormat);
 void      ssao_destroy(SSAOPass *pass);
 
+/* FAT3D: creates the pass's working texture for a w x h frame now, so
+ * ssao_apply doesn't have to create it part-way through a frame (see
+ * prepare_frame_textures in scene_render_gpu.c). */
+void ssao_prepare(SSAOPass *pass, Uint32 w, Uint32 h);
+
 /* Darkens colorTex (w x h) by ambient occlusion computed from depthTex, a
  * sampleable D32 depth snapshot of the same size. Must be called with an
  * active command buffer and no render pass open. */

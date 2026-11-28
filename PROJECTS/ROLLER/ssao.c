@@ -172,6 +172,12 @@ static bool ensure_ao_texture(SSAOPass *p, Uint32 w, Uint32 h)
     return p->aoTex != NULL;
 }
 
+void ssao_prepare(SSAOPass *p, Uint32 w, Uint32 h)
+{
+    if (p && w > 0 && h > 0)
+        ensure_ao_texture(p, (w + 1) / 2, (h + 1) / 2);
+}
+
 void ssao_apply(SSAOPass *p, SDL_GPUCommandBuffer *cmd,
                 SDL_GPUTexture *depthTex, SDL_GPUTexture *colorTex,
                 Uint32 w, Uint32 h, const SSAOParams *params)
