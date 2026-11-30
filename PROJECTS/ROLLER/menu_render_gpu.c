@@ -1542,6 +1542,18 @@ void menu_render_gpu_text(MenuRendererGPU *r, int fontSlot, const char *text,
         if (hd) {
             FontHDDraw(r, hd, g, (float)curX, (float)(y + hdBase), (float)hdCap, 1.0f,
                        colorReplace, pal);
+        } else if (g_bModernMenuArt && g->sharp) {
+            /* FAT3D: a font block with a sharp picture (the menus' purple
+             * highlight, drawn as '~'); it has no text colour to replace */
+            EmitQuad(r, (float)curX, (float)cy, (float)g->width, (float)g->height,
+                     0, 0, 1, 1);
+            int before = r->drawCommandCount;
+            RecordDraw(r, g->sharp, 1.0f, -1, NULL);
+            if (r->drawCommandCount > before) {
+                DrawCommand *cmd = &r->drawCommands[r->drawCommandCount - 1];
+                cmd->smooth = true;
+                cmd->uniforms.transparentR = cmd->uniforms.transparentG = cmd->uniforms.transparentB = -2.0f;
+            }
         } else {
             EmitQuad(r, (float)curX, (float)cy, (float)g->width, (float)g->height,
                      0, 0, 1, 1);

@@ -41,6 +41,7 @@ static const MenuArtEntry menu_art_entries[] = {
     {0x782CF38EDC088ED6ULL, 128, 87, 1, 0, -1, -1},   /* CUPICONS 0 */
     {0x848F96443BBEB369ULL, 128, 87, 1, 0, -1, -1},   /* CUPICONS 1 */
     {0x91F72ACCEF35E2EAULL, 128, 87, 1, 0, -1, -1},   /* CUPICONS 2 */
+    {0xEE30964B2FE2B490ULL, 138, 27, 1, 0, -1, -1},   /* FONT2 48 */
     {0x439E85640AD7C2ECULL, 117, 42, 2, 1, 806, 1208},   /* SELHEAD 0 "option" */
     {0xB542C0DA39ED428FULL, 62, 38, 2, 1, 1510, 1208},   /* SELHEAD 1 "car" */
     {0xDB4C23F79EA64035ULL, 99, 38, 2, 1, 0, 1468},   /* SELHEAD 2 "track" */
@@ -88,7 +89,7 @@ static const MenuArtEntry menu_art_entries[] = {
     {0xD7919AD105CB2ACAULL, 110, 30, 2, 1, 1058, 4244},   /* CARNAMES 6 "KLR 360" */
     {0xDC0E1612F3DFA197ULL, 145, 30, 2, 1, 0, 4426},   /* CARNAMES 7 "Merkur GT" */
 };
-#define MENU_ART_ENTRY_COUNT 68
+#define MENU_ART_ENTRY_COUNT 69
 
 /* 2048x5008 grey PNG: the letters' coverage, 255 = letter */
 static const unsigned char menu_art_png[] = {

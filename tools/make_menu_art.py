@@ -5,8 +5,9 @@ front end's 1995 pictures with sharp versions made from the player's own
 copy when each picture loads (menu_art.c):
 
   * the purple background (FRONTEND.BM) is smoothed and scaled up,
-  * the round icons and cup badges (OPTICON2, SELICONS, CUPICONS) are scaled
-    up with crisp, smooth edges,
+  * the round icons, cup badges (OPTICON2, SELICONS, CUPICONS) and the
+    menus' purple highlight (FONT2 block 48) are scaled up with crisp,
+    smooth edges,
   * the painted words are redrawn from the letter shapes baked here: the
     headings and buttons (SELHEAD, SELEXIT: "option", "start" and so on) in
     Anton, the track and car names (TRKNAME, BONUSTRK, CARNAMES) and the small
@@ -71,6 +72,9 @@ WORDS = (
     [("CARNAMES", i, t, ARCHIVO_600, "dark", OUTSIDE_CLEAR) for i, t in enumerate(CARS)]
 )
 ICONS = ["OPTICON2", "SELICONS", "CUPICONS"]
+# single blocks drawn like icons: the menus' purple highlight is '~' in the
+# plain menu font (block 48)
+ICON_BLOCKS = [("FONT2", 48)]
 BACKGROUNDS = ["FRONTEND"]
 
 
@@ -352,6 +356,9 @@ def main():
     for name in ICONS:
         for b, (w, h, idx) in enumerate(data.blocks(name)):
             entries.append((fingerprint(w, h, idx.tobytes()), w, h, KIND_ICON, 0, -1, "%s %d" % (name, b)))
+    for name, b in ICON_BLOCKS:
+        w, h, idx = data.blocks(name)[b]
+        entries.append((fingerprint(w, h, idx.tobytes()), w, h, KIND_ICON, 0, -1, "%s %d" % (name, b)))
     for name, b, text, spec, test, outside in WORDS:
         w, h, idx, hd, cover = word_mask(data, name, b, text, spec, test)
         print("%-8s %2d %-30s covers %.0f%%" % (name, b, text, cover * 100))

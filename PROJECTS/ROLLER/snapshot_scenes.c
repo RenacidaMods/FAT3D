@@ -4,6 +4,7 @@
 #include "frontend.h"
 #include "func3.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int SnapshotSceneCapturedAll(void)
@@ -50,8 +51,12 @@ int SnapshotRunScene(void)
     snapshot_render_menu_select_disk();
     return SnapshotSceneCapturedAll();
   }
+  if (strncmp(g_SnapshotConfig.szSceneName, "menu-configure-", 15) == 0) {
+    snapshot_render_menu_configure(atoi(g_SnapshotConfig.szSceneName + 15));
+    return SnapshotSceneCapturedAll();
+  }
   if (strcmp(g_SnapshotConfig.szSceneName, "menu-configure") == 0) {
-    snapshot_render_menu_configure();
+    snapshot_render_menu_configure(-1);
     return SnapshotSceneCapturedAll();
   }
   if (strcmp(g_SnapshotConfig.szSceneName, "winner-race") == 0) {

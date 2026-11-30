@@ -692,10 +692,12 @@ void frontend_config_exit(void)
 
 //-------------------------------------------------------------------------------------------------
 
-void snapshot_render_menu_configure(void)
+void snapshot_render_menu_configure(int iSubMenu)
 {
   snapshot_setup_frontend_menu_state(0);
   frontend_config_enter();
+  if (iSubMenu >= 0)
+    iFrontendConfigMenuSelection = iSubMenu;   // FAT3D: menu-configure-N scenes
   frontend_config_update();
 }
 

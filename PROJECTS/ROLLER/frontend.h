@@ -263,7 +263,7 @@ void snapshot_setup_frontend_menu_state(int iGameType);
 void snapshot_render_menu_main(void);
 void snapshot_render_menu_select_disk(void);
 void snapshot_render_menu_select_car(void);
-void snapshot_render_menu_configure(void);
+void snapshot_render_menu_configure(int iSubMenu);   /* FAT3D: -1 top level, else the sub-menu shown */
 void front_displaycalibrationbar(int iY, int iX, int iValue);
 void front_volumebar(MenuRenderer *pRenderer, int iY, int iVolumeLevel, int iFillColor, const tColor *pal);
 void snapshot_render_menu_select_players(void);
