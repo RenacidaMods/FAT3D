@@ -21,6 +21,7 @@ All the lighting and effects below are **GPU renderer only**. The original softw
 | HD texture packs | HD Textures (next race) (`HDTextures`) | On (from 0.1) |
 | Texture dump for upscaling | Dump Textures as PNG | Off |
 | Smooth textures | Texture filter (`TextureFilter`, `AnisotropyLevel`, `Trilinear`) | Anisotropic 16x with trilinear, from 0.1 (ROLLER: nearest pixel) |
+| In-between frames (smooth motion) | In-between frames (`InBetweenFrames`) | On (off = cars move 36 times a second, as in 1995) |
 | Render scale 4x, 5x and Screen | Render scale (`RenderScale`) | 1x |
 | Ambient occlusion | Ambient occlusion (`AmbientOcclusion`, `AORadius`, `AOStrength`) | Off, radius 400, strength 100% |
 | Sky gradient (with HD clouds only) | Sky gradient (`SkyGradient`) | 100% (0% = original flat sky) |
@@ -54,6 +55,10 @@ All the lighting and effects below are **GPU renderer only**. The original softw
 - The winner screen's background and the menus load HD pictures from `hd_textures\menu`.
 
 **Making a pack:** "Dump Textures as PNG" writes every tile the game loads to `hd_textures_dump`. `src\tools\hd_texture_sheet.py` stitches dumped tiles into sheets, drives Upscayl to upscale them, and cuts the result back into tiles (keeping the original's see-through border pixels clear). The pack itself is made from the game's copyrighted art, so it's never shared: each player makes their own from their own copy.
+
+## Motion
+
+**In-between frames:** the game moves everything 36 times a second (a tick), and the GPU renderer draws at the monitor's refresh rate, so between ticks it used to draw the same moment several times: motion looked like 36 frames a second however fast the screen. Now `interp.c` keeps each car's world pose (position, yaw, pitch, roll, and the camera's pitch and roll offsets) from the last two ticks, stamped with when the timer queued each tick, and every draw places each car part of the way between them by the clock; the camera follows, since it's worked out from the car at draw time. The in-between poses go into `Car[]` only for the draw and the real ones are put straight back, so the simulation, replays, network play and the software renderer never see them. The picture is up to one tick (about 28 ms) behind. Jumps snap rather than glide: a car that moves more than 4,000 world units or turns more than 60 degrees in a tick (normal driving stays under about 2,400 units), is taken out or respawns, a cut in a replay, a new race. Off while paused, in menus, in replays at any speed other than normal, and with the software renderer (which is paced to ticks). The cars' small per-tick shake is left as it is. GPU snapshots stay exact; `--snapshot-inbetween F` draws them F of the way between the last two ticks, for testing (30/11/2026).
 
 ## Resolution
 

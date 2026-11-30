@@ -32,6 +32,7 @@
 #include "crashdump.h"
 #include "snapshot.h"
 #include "snapshot_scenes.h"
+#include "interp.h"
 #include "rollerinput.h"
 #include "phone_ui.h"
 #include "touch_ui.h"
@@ -1766,6 +1767,7 @@ void race_update(void)
     // unredrawn region cannot leak from the previous frame.
     SnapshotZeroScreen();
     SnapshotAdvanceTick();
+    interp_after_tick();                          // FAT3D: in-between frames
   } else if (fadedin || replaytype == 2) {
     // Cap drained ticks per frame to prevent spiral-of-death: if a slow frame
     // backs up iTicksPending, catching up burns main-thread time and starves
@@ -1779,13 +1781,16 @@ void race_update(void)
       if (!SDL_CompareAndSwapAtomicInt(&iTicksPending, iPendingTicks, iNextPendingTicks))
         continue;
       game_tick_step();
+      interp_after_tick();                        // FAT3D: in-between frames
       ++iDrained;
     }
   } else {
     SDL_SetAtomicInt(&iTicksPending, 0);
   }
-  if (!g_bShiftFrozen && replaytype == 2 && !frontend_on && ticks != currentreplayframe)
+  if (!g_bShiftFrozen && replaytype == 2 && !frontend_on && ticks != currentreplayframe) {
     game_tick_step();
+    interp_after_tick();                        // FAT3D: in-between frames
+  }
   if (!replayspeed && intro && !game_req)       // Exit replay if intro mode and no game requested
     racing = replayspeed;
   //removed by ROLLER, CD looping is handled in ROLLER code
@@ -1965,9 +1970,11 @@ void race_update(void)
 
 void race_draw(void)
 {
-  if (champ_mode < 16)                          // Update screen display (normal game or fireworks)
+  if (champ_mode < 16) {                        // Update screen display (normal game or fireworks)
+    interp_begin_draw();                        // FAT3D: cars drawn between ticks
     updatescreen();
-  else
+    interp_end_draw();
+  } else
     firework_screen();
   if (print_data)
     SDL_Log("\n\n");
@@ -3085,6 +3092,14 @@ int main(int argc, const char **argv, const char **envp)
     } else if (strcmp(argv[i], "--snapshot-size") == 0) {
       if (i + 1 >= argc || SnapshotParseGpuSize(argv[i + 1]) != 0) {
         cli_fprintf(stderr, "ERROR: '--snapshot-size' expects WIDTHxHEIGHT, for example 3840x2160\n");
+        return 1;
+      }
+      consumed = 2;
+    } else if (strcmp(argv[i], "--snapshot-inbetween") == 0) {
+      /* FAT3D: draw GPU snapshot frames this far between ticks (interp.c) */
+      if (i + 1 >= argc || (g_fInterpSnapshotFraction = (float)atof(argv[i + 1])) < 0.0f ||
+          g_fInterpSnapshotFraction >= 1.0f) {
+        cli_fprintf(stderr, "ERROR: '--snapshot-inbetween' expects a fraction from 0 to 0.99\n");
         return 1;
       }
       consumed = 2;

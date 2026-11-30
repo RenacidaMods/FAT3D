@@ -3408,6 +3408,12 @@ static int InputParseDebugSetting(const char *szName, const char *szValue)
                         InputStringEqualsNoCase(szValue, "True");
     return 1;
   }
+  if (InputStringEqualsNoCase(szName, "InBetweenFrames")) {
+    g_bInBetweenFrames = InputStringEqualsNoCase(szValue, "On") ||
+                         InputStringEqualsNoCase(szValue, "1")  ||
+                         InputStringEqualsNoCase(szValue, "True");
+    return 1;
+  }
   if (InputStringEqualsNoCase(szName, "ModernSmokeFire")) {
     g_bModernFire = InputStringEqualsNoCase(szValue, "On") ||
                     InputStringEqualsNoCase(szValue, "1")  ||
@@ -3941,6 +3947,7 @@ void InputSaveConfig(void)
   fprintf(fp, "SunShading=%.2f\n", g_fSunShade);
   fprintf(fp, "CarShadows=%.2f\n", g_fCarShadows);
   fprintf(fp, "ModernSmokeFire=%s\n", g_bModernFire ? "On" : "Off");
+  fprintf(fp, "InBetweenFrames=%s\n", g_bInBetweenFrames ? "On" : "Off");
   fprintf(fp, "ModernMenuFont=%s\n", g_bModernMenuFont ? "On" : "Off");
   fprintf(fp, "Brightness=%.2f\n", g_fBrightness);
   fprintf(fp, "FovMultiplier=%.2f\n", g_fFovMultiplier);

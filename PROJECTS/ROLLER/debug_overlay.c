@@ -1227,6 +1227,17 @@ static void DrawLookSettings(struct nk_context *pCtx, bool bGPU) {
     }
   }
 
+  /* FAT3D: in-between frames (interp.c): cars and the camera drawn part of
+   * the way between ticks, so motion follows the refresh rate, not 36 a second. */
+  {
+    nk_layout_row_dynamic(pCtx, DEBUG_ROW_H, 1);
+    int bInBetween = (int)g_bInBetweenFrames;
+    if (nk_checkbox_label(pCtx, "In-between frames (smooth motion)", &bInBetween)) {
+      g_bInBetweenFrames = (bool)bInBetween;
+      InputSaveConfig();
+    }
+  }
+
   /* FAT3D: modern letters in place of the 1995 menu font and race HUD (GPU only). */
   {
     nk_layout_row_dynamic(pCtx, DEBUG_ROW_H, 1);
@@ -1824,6 +1835,7 @@ static void DrawDebugPanel(DebugOverlay *pOverlay) {
         g_fCarShineSmooth = 1.0f;  g_fCarShineBevel = 0.25f;
         g_fSkyGradient    = 1.0f;  g_fSunShade      = 0.6f;
         g_fCarShadows     = 0.6f;  g_bModernFire    = true;
+        g_bInBetweenFrames = true;
         g_bModernMenuFont = true;
         g_fMirrorFov      = 0.75f;
         g_fBrightness     = 0.0f;  g_fContrast       = 1.0f;

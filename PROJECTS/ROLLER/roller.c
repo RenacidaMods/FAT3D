@@ -186,6 +186,7 @@ float g_fSkyGradient      = 1.0f;
 float g_fSunShade         = 0.6f;
 float g_fCarShadows       = 0.6f;
 bool  g_bModernFire       = true;
+bool  g_bInBetweenFrames  = true;   /* FAT3D: interp.c */
 bool  g_bModernMenuFont   = true;
 bool  g_bRenderNative     = false;
 bool  g_pendingClickQuery = false;

@@ -133,6 +133,7 @@ pub fn build(b: *std.Build) void {
             "PROJECTS/ROLLER/gpu_parity.c",
             "PROJECTS/ROLLER/horizon.c",
             "PROJECTS/ROLLER/hud_hd.c",
+            "PROJECTS/ROLLER/interp.c",
             "PROJECTS/ROLLER/loadtrak.c",
             "PROJECTS/ROLLER/menu_render.c",
             "PROJECTS/ROLLER/menu_render_software.c",

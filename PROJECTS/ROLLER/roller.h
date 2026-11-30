@@ -52,6 +52,7 @@ extern float g_fCarShadows;       /* real car shadows: darkness 0.0-1.0, 0.0 = c
 extern float g_fSunShade;         /* sun shading: 0.0 = off, up to 1.0; 0.6 = default */
 extern bool  g_bModernMenuFont;  /* "Modern font (menus and HUD)": Martian Mono in the GPU menus, modern race HUD */
 extern bool  g_bModernFire;      /* "Modern smoke and fire": procedural puffs with soft edges (GPU, needs AA off) */
+extern bool  g_bInBetweenFrames; /* FAT3D "In-between frames": cars drawn between ticks (GPU, interp.c) */
 extern float g_fSkyGradient;      /* sky: 0.0 = original flat colour, 1.0 = default gradient, up to 2.0 */
 extern float g_fCarShineBevel;    /* car shine: rounded strip along panel edges, 0.0-1.0; 0.5 = default */
 extern float g_fCarShineSmooth;   /* car shine: flat panels (0.0) to smoothed edges (1.0, default) */
