@@ -59,7 +59,14 @@ float sunShade(float3 worldPos, float3 smoothN)
             return 1.0;
         N = F / len;
     }
-    if (dot(N, camPos.xyz - worldPos) < 0.0)
+    /* Turn it to the side of the face we see. Decided by the flat face
+     * normal, not the smoothed one: near a grazing view the smoothed normal
+     * (up to 35 degrees off the face) would flip pixel by pixel across one
+     * face, giving light and dark patches (corkscrews, banked turns). */
+    float3 Fs = len > 1e-12 ? F / len : N;
+    if (dot(Fs, camPos.xyz - worldPos) < 0.0)
+        Fs = -Fs;
+    if (dot(N, Fs) < 0.0)
         N = -N;
     float k      = sunDir.w * 0.75;
     float wrap   = saturate(dot(N, sunDir.xyz) * 0.5 + 0.5);
