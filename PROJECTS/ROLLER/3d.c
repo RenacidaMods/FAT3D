@@ -3098,8 +3098,8 @@ int main(int argc, const char **argv, const char **envp)
     } else if (strcmp(argv[i], "--snapshot-inbetween") == 0) {
       /* FAT3D: draw GPU snapshot frames this far between ticks (interp.c) */
       if (i + 1 >= argc || (g_fInterpSnapshotFraction = (float)atof(argv[i + 1])) < 0.0f ||
-          g_fInterpSnapshotFraction >= 1.0f) {
-        cli_fprintf(stderr, "ERROR: '--snapshot-inbetween' expects a fraction from 0 to 0.99\n");
+          g_fInterpSnapshotFraction > 1.0f) {
+        cli_fprintf(stderr, "ERROR: '--snapshot-inbetween' expects a fraction from 0 to 1\n");
         return 1;
       }
       consumed = 2;
