@@ -18,6 +18,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
+#include "menu_art.h"
 
 #define MENU_WIDTH 640
 #define MENU_HEIGHT 400
@@ -141,6 +142,7 @@ struct MenuRendererGPU {
     // The race car shaders (game_car_*), so menu cars get the same car shine.
     SDL_GPUGraphicsPipeline *meshPipelineCarShine;
     bool backgroundHD[MAX_SLOTS];   // backgroundTextures[slot] is an HD replacement
+    SDL_GPUTexture *backgroundSharp[MAX_SLOTS];   // FAT3D: "Sharp menu pictures" (menu_art.c)
     SDL_GPUTexture *depthTexture;
     Uint32 depthWidth;
     Uint32 depthHeight;
@@ -987,6 +989,14 @@ int menu_render_gpu_load_blocks(MenuRendererGPU *r, int slot, tBlockHeader *bloc
         r->backgroundTextures[slot] = scene_render_gpu_upload_rgba(r->device, rgba, MENU_WIDTH, MENU_HEIGHT, false);
         r->backgroundHD[slot] = false;
         free(rgba);
+        if (pixCount == MENU_WIDTH * MENU_HEIGHT) {
+            int sw = 0, sh = 0;
+            uint8 *sharp = menu_art_make((uint8 *)blocks, MENU_WIDTH, MENU_HEIGHT, pal, &sw, &sh);
+            if (sharp) {
+                r->backgroundSharp[slot] = scene_render_gpu_upload_rgba(r->device, sharp, sw, sh, true);
+                free(sharp);
+            }
+        }
         return r->backgroundTextures[slot] != NULL;
     }
 
@@ -1036,6 +1046,15 @@ int menu_render_gpu_load_blocks(MenuRendererGPU *r, int slot, tBlockHeader *bloc
         r->slotTextures[slot][i].width = w;
         r->slotTextures[slot][i].height = h;
         free(rgba);
+        r->slotTextures[slot][i].sharp = NULL;
+        if (pixCount == w * h) {
+            int sw = 0, sh = 0;
+            uint8 *sharp = menu_art_make(src, w, h, pal, &sw, &sh);
+            if (sharp) {
+                r->slotTextures[slot][i].sharp = scene_render_gpu_upload_rgba(r->device, sharp, sw, sh, true);
+                free(sharp);
+            }
+        }
         if (!r->slotTextures[slot][i].texture) {
             menu_render_gpu_free_blocks(r, slot);
             return 0;
@@ -1048,9 +1067,12 @@ void menu_render_gpu_free_blocks(MenuRendererGPU *r, int slot)
 {
     if (slot < 0 || slot >= MAX_SLOTS) return;
     if (r->slotTextures[slot]) {
-        for (int i = 0; i < r->slotTextureCount[slot]; i++)
+        for (int i = 0; i < r->slotTextureCount[slot]; i++) {
             if (r->slotTextures[slot][i].texture)
                 SDL_ReleaseGPUTexture(r->device, r->slotTextures[slot][i].texture);
+            if (r->slotTextures[slot][i].sharp)
+                SDL_ReleaseGPUTexture(r->device, r->slotTextures[slot][i].sharp);
+        }
         free(r->slotTextures[slot]);
         r->slotTextures[slot] = NULL;
         r->slotTextureCount[slot] = 0;
@@ -1059,6 +1081,10 @@ void menu_render_gpu_free_blocks(MenuRendererGPU *r, int slot)
         SDL_ReleaseGPUTexture(r->device, r->backgroundTextures[slot]);
         r->backgroundTextures[slot] = NULL;
         r->backgroundHD[slot] = false;
+    }
+    if (r->backgroundSharp[slot]) {
+        SDL_ReleaseGPUTexture(r->device, r->backgroundSharp[slot]);
+        r->backgroundSharp[slot] = NULL;
     }
 }
 
@@ -1069,11 +1095,17 @@ void menu_render_gpu_free_blocks(MenuRendererGPU *r, int slot)
 void menu_render_gpu_background(MenuRendererGPU *r, int slot)
 {
     if (slot < 0 || slot >= MAX_SLOTS || !r->backgroundTextures[slot]) return;
+    SDL_GPUTexture *tex = r->backgroundTextures[slot];
+    bool smooth = r->backgroundHD[slot];
+    if (g_bModernMenuArt && r->backgroundSharp[slot] && !r->backgroundHD[slot]) {
+        tex = r->backgroundSharp[slot];          /* a texture pack's picture comes first */
+        smooth = true;
+    }
     EmitQuad(r, 0, 0, MENU_WIDTH, MENU_HEIGHT, 0, 0, 1, 1);
     int before = r->drawCommandCount;
-    RecordDraw(r, r->backgroundTextures[slot], 1.0f, -1, NULL);
+    RecordDraw(r, tex, 1.0f, -1, NULL);
     if (r->drawCommandCount > before)
-        r->drawCommands[r->drawCommandCount - 1].smooth = r->backgroundHD[slot];
+        r->drawCommands[r->drawCommandCount - 1].smooth = smooth;
 }
 
 int menu_render_gpu_replace_background(MenuRendererGPU *r, int slot, const char *path)
@@ -1107,6 +1139,10 @@ int menu_render_gpu_replace_background(MenuRendererGPU *r, int slot, const char 
     return 1;
 }
 
+static void menu_render_gpu_solid_quad(MenuRendererGPU *r, int x, int y,
+                                       int width, int height, uint8 colorIdx,
+                                       const tColor *pal);
+
 void menu_render_gpu_sprite(MenuRendererGPU *r, int slot, int blockIdx, int x, int y,
                         int transparentIdx, const tColor *pal)
 {
@@ -1114,6 +1150,22 @@ void menu_render_gpu_sprite(MenuRendererGPU *r, int slot, int blockIdx, int x, i
     if (!r->slotTextures[slot] || blockIdx >= r->slotTextureCount[slot]) return;
     MenuTexture *mt = &r->slotTextures[slot][blockIdx];
     if (!mt->texture) return;
+    if (g_bModernMenuArt && mt->sharp) {
+        /* FAT3D: the sharp picture in the same place, filtered, with soft
+         * edges. Drawn without see-through, the 1995 block showed index 0 in
+         * its palette colour: lay that colour down first. */
+        if (transparentIdx < 0 && pal)
+            menu_render_gpu_solid_quad(r, x, y, mt->width, mt->height, 0, pal);
+        EmitQuad(r, (float)x, (float)y, (float)mt->width, (float)mt->height, 0, 0, 1, 1);
+        int before = r->drawCommandCount;
+        RecordDraw(r, mt->sharp, 1.0f, -1, NULL);
+        if (r->drawCommandCount > before) {
+            DrawCommand *cmd = &r->drawCommands[r->drawCommandCount - 1];
+            cmd->smooth = true;
+            cmd->uniforms.transparentR = cmd->uniforms.transparentG = cmd->uniforms.transparentB = -2.0f;
+        }
+        return;
+    }
     EmitQuad(r, (float)x, (float)y, (float)mt->width, (float)mt->height, 0, 0, 1, 1);
     RecordDraw(r, mt->texture, 1.0f, transparentIdx, pal);
 }

@@ -350,7 +350,10 @@ void SnapshotApplyGpuLook(void)
   if (g_SnapshotConfig.bGpuNoPack)
     g_bHDTextures = false;    // what a player sees before making a texture pack
   if (g_SnapshotConfig.bGpuOldFont)
-    g_bModernMenuFont = false; // the 1995 menu font, for before/after pictures
+  {
+    g_bModernMenuFont = false; // the 1995 menu font and pictures, for before/after pictures
+    g_bModernMenuArt = false;
+  }
   if (g_SnapshotConfig.bGpuStockLook) {
     // ROLLER's own GPU renderer: everything FAT3D adds switched off. The
     // player's other settings (texture filter, anti-aliasing) stay, so both
@@ -363,6 +366,7 @@ void SnapshotApplyGpuLook(void)
     g_bModernFire = false;
     g_bInBetweenFrames = false;
     g_bModernMenuFont = false;
+    g_bModernMenuArt = false;
     g_fCarShine = 0.0f;
     g_fHUDScale = 1.0f;
     g_fHUDMapScale = 1.0f;

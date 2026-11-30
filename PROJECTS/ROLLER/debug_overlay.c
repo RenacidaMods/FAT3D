@@ -1247,6 +1247,17 @@ static void DrawLookSettings(struct nk_context *pCtx, bool bGPU) {
       InputSaveConfig();
     }
   }
+
+  /* FAT3D: sharp menu pictures (menu_art.c): smoothed background, the painted
+   * words redrawn sharp, icons and cup badges scaled up with clean edges. */
+  {
+    nk_layout_row_dynamic(pCtx, DEBUG_ROW_H, 1);
+    int bArt = (int)g_bModernMenuArt;
+    if (nk_checkbox_label(pCtx, "Sharp menu pictures", &bArt)) {
+      g_bModernMenuArt = (bool)bArt;
+      InputSaveConfig();
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1837,6 +1848,7 @@ static void DrawDebugPanel(DebugOverlay *pOverlay) {
         g_fCarShadows     = 0.6f;  g_bModernFire    = true;
         g_bInBetweenFrames = true;
         g_bModernMenuFont = true;
+        g_bModernMenuArt  = true;
         g_fMirrorFov      = 0.75f;
         g_fBrightness     = 0.0f;  g_fContrast       = 1.0f;
         g_fGamma          = 1.0f;  g_fSaturation     = 1.0f;

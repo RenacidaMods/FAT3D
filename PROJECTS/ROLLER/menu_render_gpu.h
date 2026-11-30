@@ -17,6 +17,9 @@ typedef struct {
      * inkR < inkL means the block is empty. */
     short inkL, inkT, inkR, inkB;
     bool outlined;   /* FAT3D: has a dark outline (the big menu font) */
+    /* FAT3D: "Sharp menu pictures" version (menu_art.c), drawn in the same
+     * place with soft edges; NULL if the block isn't one of those pictures. */
+    SDL_GPUTexture *sharp;
 } MenuTexture;
 
 // Lifecycle

@@ -188,6 +188,7 @@ float g_fCarShadows       = 0.6f;
 bool  g_bModernFire       = true;
 bool  g_bInBetweenFrames  = true;   /* FAT3D: interp.c */
 bool  g_bModernMenuFont   = true;
+bool  g_bModernMenuArt    = true;   /* FAT3D: menu_art.c */
 bool  g_bRenderNative     = false;
 bool  g_pendingClickQuery = false;
 float g_clickQueryNX      = 0.0f;

@@ -3402,6 +3402,12 @@ static int InputParseDebugSetting(const char *szName, const char *szValue)
     return 1;
   }
 
+  if (InputStringEqualsNoCase(szName, "ModernMenuArt")) {
+    g_bModernMenuArt = InputStringEqualsNoCase(szValue, "On") ||
+                       InputStringEqualsNoCase(szValue, "1")  ||
+                       InputStringEqualsNoCase(szValue, "True");
+    return 1;
+  }
   if (InputStringEqualsNoCase(szName, "ModernMenuFont")) {
     g_bModernMenuFont = InputStringEqualsNoCase(szValue, "On") ||
                         InputStringEqualsNoCase(szValue, "1")  ||
@@ -3949,6 +3955,7 @@ void InputSaveConfig(void)
   fprintf(fp, "ModernSmokeFire=%s\n", g_bModernFire ? "On" : "Off");
   fprintf(fp, "InBetweenFrames=%s\n", g_bInBetweenFrames ? "On" : "Off");
   fprintf(fp, "ModernMenuFont=%s\n", g_bModernMenuFont ? "On" : "Off");
+  fprintf(fp, "ModernMenuArt=%s\n", g_bModernMenuArt ? "On" : "Off");
   fprintf(fp, "Brightness=%.2f\n", g_fBrightness);
   fprintf(fp, "FovMultiplier=%.2f\n", g_fFovMultiplier);
   fprintf(fp, "MirrorFov=%.2f\n", g_fMirrorFov);
