@@ -33,23 +33,32 @@ struct PixelInput
     float2 uv       : TEXCOORD0;
     float  fogDepth : TEXCOORD1;
     float3 worldPos : TEXCOORD2;
+    float3 smoothN  : TEXCOORD3;   /* FAT3D: smoothed corner normal, 0 = flat face */
 };
 
-/* Sun shading: the flat face normal from how the world position changes
- * across the screen, turned towards the camera, lit half-Lambert from the
- * sun and measured against flat ground: level surfaces keep their exact
- * colour, faces turned away from the sun darken (by about half at full
- * strength) and faces towards it brighten a little.
+/* Sun shading: the smoothed corner normal blended across the face (so a
+ * road's sections shade smoothly into each other), or, where there is none,
+ * the flat face normal from how the world position changes across the
+ * screen; turned towards the camera, lit half-Lambert from the sun and
+ * measured against flat ground: level surfaces keep their exact colour,
+ * faces turned away from the sun darken (by about half at full strength)
+ * and faces towards it brighten a little.
  * Runs before any discard (it uses screen-space derivatives). */
-float sunShade(float3 worldPos)
+float sunShade(float3 worldPos, float3 smoothN)
 {
     if (sunDir.w <= 0.0)
         return 1.0;
-    float3 N = cross(ddx(worldPos), ddy(worldPos));
-    float  len = length(N);
-    if (len < 1e-12)
-        return 1.0;
-    N /= len;
+    float3 F   = cross(ddx(worldPos), ddy(worldPos));
+    float  len = length(F);
+    float  sl  = length(smoothN);
+    float3 N;
+    if (sl > 0.5) {
+        N = smoothN / sl;
+    } else {
+        if (len < 1e-12)
+            return 1.0;
+        N = F / len;
+    }
     if (dot(N, camPos.xyz - worldPos) < 0.0)
         N = -N;
     float k      = sunDir.w * 0.75;
@@ -98,7 +107,7 @@ float carShadowLit(float3 worldPos)
 
 float4 main(PixelInput input) : SV_Target
 {
-    float  shade = sunShade(input.worldPos) + (input.position.x + input.fogDepth + input.worldPos.x) * 1e-30;
+    float  shade = sunShade(input.worldPos, input.smoothN) + (input.position.x + input.fogDepth + input.worldPos.x + input.smoothN.x) * 1e-30;
     float4 color = sceneTexture.Sample(sceneSampler, input.uv);
 
     color.rgb *= shade * carShadowLit(input.worldPos);

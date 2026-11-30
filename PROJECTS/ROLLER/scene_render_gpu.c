@@ -38,6 +38,7 @@ extern int backwards;          /* drawtrk3.c: -1 = camera looks backward along t
  * -------------------------------------------------------------------------- */
 #define SCENE_GPU_MAX_TEXTURE_SLOTS  64
 #define SCENE_GPU_MAX_VERTICES       300000
+#define SCENE_GPU_SMOOTH_HASH        (1 << 20)   /* FAT3D: most corner hash slots (> 2 per vertex) */
 #define SCENE_GPU_MAX_DRAW_CMDS      8192
 #define SCENE_GPU_MAX_CAR_DRAWS      32   /* 16 cars × up to 2 draws each (body + shadow) */
 #define SCENE_GPU_MAX_PARTICLE_VERTS (576 * 6) /* 18 cars × 32 particles × 6 verts per quad */
@@ -71,7 +72,16 @@ static const float g_sceneGpuShadeFactor[SCENE_GPU_SHADE_LEVELS] = {
 typedef struct {
     float x, y, z;
     float u, v;
+    float nx, ny, nz;   /* FAT3D: smoothed corner normal for sun shading (world
+                         * space, see smooth_world_normals); 0,0,0 = flat face */
 } SceneGPUVertex;
+
+/* FAT3D: one corner position in smooth_world_normals' hash: the rounded
+ * position and the first vertex of its list (-1 = empty slot). */
+typedef struct {
+    int x, y, z;
+    int head;
+} SceneGPUSmoothSlot;
 
 /* Matches MeshVertex in menu_render_gpu.c / GRHWMeshVertex in game_render_hardware.c
  * (same car pipeline shaders — layout must stay identical). */
@@ -243,6 +253,18 @@ struct SceneRendererGPU {
      * vertices/drawCmds since a repack can never produce more of either. */
     SceneGPUVertex  *repackVertices;     /* heap-allocated, SCENE_GPU_MAX_VERTICES */
     SceneGPUDrawCmd *repackDrawCmds;     /* heap-allocated, SCENE_GPU_MAX_DRAW_CMDS */
+
+    /* FAT3D: smooth sun shading (smooth_world_normals). Per queued vertex:
+     * its corner's position before the near-plane push, 0 if it's the first
+     * copy of that quad corner (else how many vertices back the first copy
+     * is), its hash slot, the next first copy in the same slot and the
+     * result normal. Then the per-frame corner hash. */
+    float  *smoothPos;     /* 3 per vertex */
+    Uint8  *smoothDup;
+    int    *smoothSlot;
+    int    *smoothNext;
+    float  *smoothOut;     /* 3 per vertex */
+    SceneGPUSmoothSlot *smoothSlots;   /* corner hash, up to SCENE_GPU_SMOOTH_HASH */
 
     /* ---- Perf-investigation counters (see g_bRenderStatsLog) ----
      * Running peaks, never reset -- highest drawCmdCount/vertexCount seen
@@ -1428,11 +1450,13 @@ static SDL_GPUGraphicsPipeline *make_scene_pipeline(SceneRendererGPU *r,
                                                      SDL_GPUSampleCount sc,
                                                      SDL_GPUFillMode fillMode)
 {
-    SDL_GPUVertexAttribute attrs[2] = {
+    SDL_GPUVertexAttribute attrs[3] = {
         {.location=0, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
          .offset=(Uint32)offsetof(SceneGPUVertex, x)},
         {.location=1, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
          .offset=(Uint32)offsetof(SceneGPUVertex, u)},
+        {.location=2, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
+         .offset=(Uint32)offsetof(SceneGPUVertex, nx)},   /* FAT3D: smooth sun shading */
     };
     SDL_GPUVertexBufferDescription binding = {
         .pitch = sizeof(SceneGPUVertex),
@@ -1456,7 +1480,7 @@ static SDL_GPUGraphicsPipeline *make_scene_pipeline(SceneRendererGPU *r,
         .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
         .vertex_input_state = {
             .vertex_attributes     = attrs,
-            .num_vertex_attributes = 2,
+            .num_vertex_attributes = 3,
             .vertex_buffer_descriptions = &binding,
             .num_vertex_buffers         = 1
         },
@@ -1499,11 +1523,13 @@ static SDL_GPUGraphicsPipeline *make_shadow_pipeline(SceneRendererGPU *r,
                                                       SDL_GPUSampleCount sc,
                                                       SDL_GPUFillMode fillMode)
 {
-    SDL_GPUVertexAttribute attrs[2] = {
+    SDL_GPUVertexAttribute attrs[3] = {
         {.location=0, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
          .offset=(Uint32)offsetof(SceneGPUVertex, x)},
         {.location=1, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
          .offset=(Uint32)offsetof(SceneGPUVertex, u)},
+        {.location=2, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
+         .offset=(Uint32)offsetof(SceneGPUVertex, nx)},   /* FAT3D: smooth sun shading */
     };
     SDL_GPUVertexBufferDescription binding = { .pitch = sizeof(SceneGPUVertex),
                                                .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX };
@@ -1523,7 +1549,7 @@ static SDL_GPUGraphicsPipeline *make_shadow_pipeline(SceneRendererGPU *r,
         .vertex_shader   = vert,
         .fragment_shader = frag,
         .primitive_type  = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
-        .vertex_input_state = { .vertex_attributes = attrs, .num_vertex_attributes = 2,
+        .vertex_input_state = { .vertex_attributes = attrs, .num_vertex_attributes = 3,
                                 .vertex_buffer_descriptions = &binding, .num_vertex_buffers = 1 },
         .target_info = { .color_target_descriptions = &ct, .num_color_targets = 1,
                          .has_depth_stencil_target = true,
@@ -1558,11 +1584,13 @@ static SDL_GPUGraphicsPipeline *make_track_darken_pipeline(SceneRendererGPU *r,
                                                             SDL_GPUSampleCount sc,
                                                             SDL_GPUFillMode fillMode)
 {
-    SDL_GPUVertexAttribute attrs[2] = {
+    SDL_GPUVertexAttribute attrs[3] = {
         {.location=0, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
          .offset=(Uint32)offsetof(SceneGPUVertex, x)},
         {.location=1, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
          .offset=(Uint32)offsetof(SceneGPUVertex, u)},
+        {.location=2, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
+         .offset=(Uint32)offsetof(SceneGPUVertex, nx)},   /* FAT3D: smooth sun shading */
     };
     SDL_GPUVertexBufferDescription binding = { .pitch = sizeof(SceneGPUVertex),
                                                .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX };
@@ -1582,7 +1610,7 @@ static SDL_GPUGraphicsPipeline *make_track_darken_pipeline(SceneRendererGPU *r,
         .vertex_shader   = vert,
         .fragment_shader = frag,
         .primitive_type  = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
-        .vertex_input_state = { .vertex_attributes = attrs, .num_vertex_attributes = 2,
+        .vertex_input_state = { .vertex_attributes = attrs, .num_vertex_attributes = 3,
                                 .vertex_buffer_descriptions = &binding, .num_vertex_buffers = 1 },
         .target_info = { .color_target_descriptions = &ct, .num_color_targets = 1,
                          .has_depth_stencil_target = true,
@@ -1612,11 +1640,13 @@ static SDL_GPUGraphicsPipeline *make_sign_pipeline(SceneRendererGPU *r,
                                                     SDL_GPUSampleCount sc,
                                                     SDL_GPUFillMode fillMode)
 {
-    SDL_GPUVertexAttribute attrs[2] = {
+    SDL_GPUVertexAttribute attrs[3] = {
         {.location=0, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
          .offset=(Uint32)offsetof(SceneGPUVertex, x)},
         {.location=1, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
          .offset=(Uint32)offsetof(SceneGPUVertex, u)},
+        {.location=2, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
+         .offset=(Uint32)offsetof(SceneGPUVertex, nx)},   /* FAT3D: smooth sun shading */
     };
     SDL_GPUVertexBufferDescription binding = {
         .pitch = sizeof(SceneGPUVertex),
@@ -1631,7 +1661,7 @@ static SDL_GPUGraphicsPipeline *make_sign_pipeline(SceneRendererGPU *r,
         .primitive_type  = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
         .vertex_input_state = {
             .vertex_attributes          = attrs,
-            .num_vertex_attributes      = 2,
+            .num_vertex_attributes      = 3,
             .vertex_buffer_descriptions = &binding,
             .num_vertex_buffers         = 1
         },
@@ -1677,11 +1707,13 @@ static SDL_GPUGraphicsPipeline *make_sign_bk_pipeline(SceneRendererGPU *r,
                                                        SDL_GPUSampleCount sc,
                                                        SDL_GPUFillMode fillMode)
 {
-    SDL_GPUVertexAttribute attrs[2] = {
+    SDL_GPUVertexAttribute attrs[3] = {
         {.location=0, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
          .offset=(Uint32)offsetof(SceneGPUVertex, x)},
         {.location=1, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
          .offset=(Uint32)offsetof(SceneGPUVertex, u)},
+        {.location=2, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
+         .offset=(Uint32)offsetof(SceneGPUVertex, nx)},   /* FAT3D: smooth sun shading */
     };
     SDL_GPUVertexBufferDescription binding = {
         .pitch = sizeof(SceneGPUVertex),
@@ -1696,7 +1728,7 @@ static SDL_GPUGraphicsPipeline *make_sign_bk_pipeline(SceneRendererGPU *r,
         .primitive_type  = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
         .vertex_input_state = {
             .vertex_attributes          = attrs,
-            .num_vertex_attributes      = 2,
+            .num_vertex_attributes      = 3,
             .vertex_buffer_descriptions = &binding,
             .num_vertex_buffers         = 1
         },
@@ -1734,11 +1766,13 @@ static SDL_GPUGraphicsPipeline *make_sign_depth_pipeline(SceneRendererGPU *r,
                                                           SDL_GPUCullMode cullMode,
                                                           SDL_GPUFillMode fillMode)
 {
-    SDL_GPUVertexAttribute attrs[2] = {
+    SDL_GPUVertexAttribute attrs[3] = {
         {.location=0, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
          .offset=(Uint32)offsetof(SceneGPUVertex, x)},
         {.location=1, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
          .offset=(Uint32)offsetof(SceneGPUVertex, u)},
+        {.location=2, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
+         .offset=(Uint32)offsetof(SceneGPUVertex, nx)},   /* FAT3D: smooth sun shading */
     };
     SDL_GPUVertexBufferDescription binding = {
         .pitch = sizeof(SceneGPUVertex),
@@ -1753,7 +1787,7 @@ static SDL_GPUGraphicsPipeline *make_sign_depth_pipeline(SceneRendererGPU *r,
         .primitive_type  = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
         .vertex_input_state = {
             .vertex_attributes          = attrs,
-            .num_vertex_attributes      = 2,
+            .num_vertex_attributes      = 3,
             .vertex_buffer_descriptions = &binding,
             .num_vertex_buffers         = 1
         },
@@ -1787,11 +1821,13 @@ static SDL_GPUGraphicsPipeline *make_tree_pipeline(SceneRendererGPU *r,
                                                     SDL_GPUSampleCount sc,
                                                     SDL_GPUFillMode fillMode)
 {
-    SDL_GPUVertexAttribute attrs[2] = {
+    SDL_GPUVertexAttribute attrs[3] = {
         {.location=0, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
          .offset=(Uint32)offsetof(SceneGPUVertex, x)},
         {.location=1, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
          .offset=(Uint32)offsetof(SceneGPUVertex, u)},
+        {.location=2, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
+         .offset=(Uint32)offsetof(SceneGPUVertex, nx)},   /* FAT3D: smooth sun shading */
     };
     SDL_GPUVertexBufferDescription binding = {
         .pitch = sizeof(SceneGPUVertex),
@@ -1806,7 +1842,7 @@ static SDL_GPUGraphicsPipeline *make_tree_pipeline(SceneRendererGPU *r,
         .primitive_type  = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
         .vertex_input_state = {
             .vertex_attributes          = attrs,
-            .num_vertex_attributes      = 2,
+            .num_vertex_attributes      = 3,
             .vertex_buffer_descriptions = &binding,
             .num_vertex_buffers         = 1
         },
@@ -1987,11 +2023,13 @@ static SDL_GPUGraphicsPipeline *make_sky_pipeline(SceneRendererGPU *r,
                                                       SDL_GPUShader *frag,
                                                       SDL_GPUSampleCount sc)
 {
-    SDL_GPUVertexAttribute attrs[2] = {
+    SDL_GPUVertexAttribute attrs[3] = {
         {.location=0, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
          .offset=(Uint32)offsetof(SceneGPUVertex, x)},
         {.location=1, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
          .offset=(Uint32)offsetof(SceneGPUVertex, u)},
+        {.location=2, .format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
+         .offset=(Uint32)offsetof(SceneGPUVertex, nx)},   /* FAT3D: smooth sun shading */
     };
     SDL_GPUVertexBufferDescription binding = {
         .pitch      = sizeof(SceneGPUVertex),
@@ -2006,7 +2044,7 @@ static SDL_GPUGraphicsPipeline *make_sky_pipeline(SceneRendererGPU *r,
         .primitive_type  = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
         .vertex_input_state = {
             .vertex_attributes          = attrs,
-            .num_vertex_attributes      = 2,
+            .num_vertex_attributes      = 3,
             .vertex_buffer_descriptions = &binding,
             .num_vertex_buffers         = 1
         },
@@ -2455,6 +2493,14 @@ SceneRendererGPU *scene_render_gpu_create(SDL_GPUDevice *device, SDL_Window *win
     r->repackVertices = malloc(SCENE_GPU_MAX_VERTICES * sizeof(SceneGPUVertex));
     r->repackDrawCmds = malloc(SCENE_GPU_MAX_DRAW_CMDS * sizeof(SceneGPUDrawCmd));
     if (!r->vertices || !r->drawCmds || !r->repackVertices || !r->repackDrawCmds) goto fail;
+    r->smoothPos   = malloc(SCENE_GPU_MAX_VERTICES * 3 * sizeof(float));
+    r->smoothDup   = malloc(SCENE_GPU_MAX_VERTICES * sizeof(Uint8));
+    r->smoothSlot  = malloc(SCENE_GPU_MAX_VERTICES * sizeof(int));
+    r->smoothNext  = malloc(SCENE_GPU_MAX_VERTICES * sizeof(int));
+    r->smoothOut   = malloc(SCENE_GPU_MAX_VERTICES * 3 * sizeof(float));
+    r->smoothSlots = malloc(SCENE_GPU_SMOOTH_HASH * sizeof(SceneGPUSmoothSlot));
+    if (!r->smoothPos || !r->smoothDup || !r->smoothSlot || !r->smoothNext || !r->smoothOut
+        || !r->smoothSlots) goto fail;
 
     /* ---- Scene vertex buffer ---- */
     Uint32 vbufSize = (Uint32)(SCENE_GPU_MAX_VERTICES * sizeof(SceneGPUVertex));
@@ -2576,6 +2622,8 @@ void scene_render_gpu_destroy(SceneRendererGPU *r)
     free(r->drawCmds);
     free(r->repackVertices);
     free(r->repackDrawCmds);
+    free(r->smoothPos);   free(r->smoothDup);   free(r->smoothSlot); free(r->smoothNext);
+    free(r->smoothOut);   free(r->smoothSlots);
     if (r->opaquePipeline)   SDL_ReleaseGPUGraphicsPipeline(r->device, r->opaquePipeline);
     if (r->blendPipeline)    SDL_ReleaseGPUGraphicsPipeline(r->device, r->blendPipeline);
     if (r->buildingPipeline)   SDL_ReleaseGPUGraphicsPipeline(r->device, r->buildingPipeline);
@@ -3048,6 +3096,105 @@ static int compare_draw_order(const void *pa, const void *pb)
  * r->drawCmds), never touches the underlying vertex data, so this is safe
  * regardless of how large r->drawCmds is. order must have room for at least
  * r->drawCmdCount ints. */
+/* FAT3D: smooth sun shading. Sun shading used each polygon's flat face
+ * normal, so the road's many slightly differently tilted sections came out
+ * as a patchwork of light and dark bands. Here every world-quad corner gets
+ * the area-weighted average normal of the faces meeting at that point
+ * (matched by rounded position), counting only faces within about 35
+ * degrees of its own, so creases (road to wall, building corners) stay
+ * sharp. Runs before the repack, while vertex i still matches smoothPos[i].
+ * Vertices with no normal (0,0,0) keep the flat face in the shaders. */
+#define SCENE_GPU_SMOOTH_COS  0.82f
+
+/* Nearest whole number, without lrintf (a slow library call here). */
+static inline int smooth_round(float f)
+{
+    return (int)(f >= 0.0f ? f + 0.5f : f - 0.5f);
+}
+
+static Uint32 smooth_hash(int x, int y, int z)
+{
+    return ((Uint32)x * 73856093u) ^ ((Uint32)y * 19349663u) ^ ((Uint32)z * 83492791u);
+}
+
+static void smooth_world_normals(SceneRendererGPU *r)
+{
+    const int n = r->vertexCount;
+    if (n <= 0 || r->sunShade <= 0.0f) return;
+    /* The hash is sized to this frame (at least twice the vertices, which
+     * hold 4 corners per 6), so it stays small enough to sit in the cache. */
+    Uint32 size = 1024;
+    while (size < (Uint32)n * 2u && size < SCENE_GPU_SMOOTH_HASH) size <<= 1;
+    const Uint32 mask = size - 1;
+    SceneGPUSmoothSlot *slots = r->smoothSlots;
+    memset(slots, 0xFF, size * sizeof(SceneGPUSmoothSlot));   /* head = -1 */
+
+    /* Pass 1: first copies of corners find (or make) their slot and join
+     * its list. Each face normal is made unit length, with the face's size
+     * kept in smoothPos[3v] (no longer needed) to weight it by. */
+    for (int v = 0; v < n; v++) {
+        SceneGPUVertex *gv = &r->vertices[v];
+        r->smoothSlot[v] = -1;
+        if (r->smoothDup[v]) continue;
+        float len2 = gv->nx * gv->nx + gv->ny * gv->ny + gv->nz * gv->nz;
+        if (!(len2 > 0.0f)) continue;
+        float len = sqrtf(len2);
+        gv->nx /= len;  gv->ny /= len;  gv->nz /= len;
+        int ix = smooth_round(r->smoothPos[3*v+0]);
+        int iy = smooth_round(r->smoothPos[3*v+1]);
+        int iz = smooth_round(r->smoothPos[3*v+2]);
+        r->smoothPos[3*v] = len;
+        Uint32 slot = smooth_hash(ix, iy, iz) & mask;
+        for (Uint32 probe = 0; probe < size; probe++) {
+            SceneGPUSmoothSlot *sl = &slots[slot];
+            if (sl->head < 0) {
+                sl->x = ix; sl->y = iy; sl->z = iz;
+                break;
+            }
+            if (sl->x == ix && sl->y == iy && sl->z == iz) break;
+            slot = (slot + 1) & mask;
+        }
+        r->smoothSlot[v] = (int)slot;
+        r->smoothNext[v] = slots[slot].head;
+        slots[slot].head = v;
+    }
+
+    /* Pass 2: blend the faces at each corner that are close to its own. */
+    for (int v = 0; v < n; v++) {
+        if (r->smoothSlot[v] < 0) continue;
+        const SceneGPUVertex *gv = &r->vertices[v];
+        float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+        for (int m = slots[r->smoothSlot[v]].head; m >= 0; m = r->smoothNext[m]) {
+            const SceneGPUVertex *gm = &r->vertices[m];
+            float d = gv->nx * gm->nx + gv->ny * gm->ny + gv->nz * gm->nz;
+            float w = r->smoothPos[3*m];
+            if (d < 0.0f) { d = -d; w = -w; }   /* faces may wind either way */
+            if (d < SCENE_GPU_SMOOTH_COS) continue;
+            sx += w * gm->nx;  sy += w * gm->ny;  sz += w * gm->nz;
+        }
+        float *o = &r->smoothOut[3*v];
+        float sl2 = sx * sx + sy * sy + sz * sz;   /* includes its own face, so > 0 */
+        float inv = sl2 > 0.0f ? 1.0f / sqrtf(sl2) : 0.0f;
+        o[0] = sl2 > 0.0f ? sx * inv : gv->nx;
+        o[1] = sl2 > 0.0f ? sy * inv : gv->ny;
+        o[2] = sl2 > 0.0f ? sz * inv : gv->nz;
+    }
+
+    /* Write back; repeated corners copy their first copy. Vertices with no
+     * usable normal get 0,0,0 (flat shading). */
+    for (int v = 0; v < n; v++) {
+        int f = v - r->smoothDup[v];
+        SceneGPUVertex *gv = &r->vertices[v];
+        if (r->smoothSlot[f] < 0) {
+            gv->nx = gv->ny = gv->nz = 0.0f;
+        } else {
+            gv->nx = r->smoothOut[3*f+0];
+            gv->ny = r->smoothOut[3*f+1];
+            gv->nz = r->smoothOut[3*f+2];
+        }
+    }
+}
+
 static void build_draw_order(SceneRendererGPU *r, int *order)
 {
     for (int i = 0; i < r->drawCmdCount; i++) order[i] = i;
@@ -3260,6 +3407,7 @@ SDL_GPUTexture *scene_render_gpu_flush_secondary_view(SceneRendererGPU *r, int s
      * own comment for why sorting alone (build_draw_order) doesn't reduce
      * draw-call count by itself. */
     int drawOrder[SCENE_GPU_MAX_DRAW_CMDS];
+    smooth_world_normals(r);   /* FAT3D: before the repack reorders vertices */
     build_draw_order(r, drawOrder);
     repack_draw_order(r, drawOrder);
 
@@ -4276,6 +4424,7 @@ static bool scene_render_gpu_end_frame_internal(SceneRendererGPU *r,
      * late. See repack_draw_order's own comment for why sorting alone
      * (build_draw_order) doesn't reduce draw-call count by itself. */
     int drawOrder[SCENE_GPU_MAX_DRAW_CMDS];
+    smooth_world_normals(r);   /* FAT3D: before the repack reorders vertices */
     build_draw_order(r, drawOrder);
     repack_draw_order(r, drawOrder);
 
@@ -8105,12 +8254,26 @@ void scene_render_gpu_quad_world_legacy(SceneRendererGPU *r,
      * function) for every quad that doesn't go through that gated computation,
      * so this is a no-op for anything other than isFloorLike CONCAVE quads. */
     const int *order = s_lastUV.splitAValid ? orderA : orderB;
+    /* FAT3D: the quad's face normal from its diagonals (area-weighted; the
+     * corners before the near-plane push) and where its corners really are,
+     * for smooth_world_normals. In either triangle order offsets 3 and 4
+     * repeat the corners at offsets 0 and 2. */
+    float d1x = verts[2].x - verts[0].x, d1y = verts[2].y - verts[0].y, d1z = verts[2].z - verts[0].z;
+    float d2x = verts[3].x - verts[1].x, d2y = verts[3].y - verts[1].y, d2z = verts[3].z - verts[1].z;
+    float fnx = d1y * d2z - d1z * d2y;
+    float fny = d1z * d2x - d1x * d2z;
+    float fnz = d1x * d2y - d1y * d2x;
     for (int i = 0; i < 6; i++) {
         int k = order[i];
         r->vertices[base+i] = (SceneGPUVertex){
             px[k], py[k], pz[k],
-            cu[k], cv[k]
+            cu[k], cv[k],
+            fnx, fny, fnz
         };
+        r->smoothPos[3*(base+i)+0] = verts[k].x;
+        r->smoothPos[3*(base+i)+1] = verts[k].y;
+        r->smoothPos[3*(base+i)+2] = verts[k].z;
+        r->smoothDup[base+i] = (Uint8)(i == 3 ? 3 : i == 4 ? 2 : 0);
     }
 
     /* No per-quad MVP here: world-space quads use view+projection only (no

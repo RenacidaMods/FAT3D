@@ -33,13 +33,14 @@ struct PixelInput
     float2 uv       : TEXCOORD0;
     float  fogDepth : TEXCOORD1;
     float3 worldPos : TEXCOORD2;
+    float3 smoothN  : TEXCOORD3;   /* FAT3D: smoothed corner normal, 0 = flat face */
 };
 
 float4 main(PixelInput input) : SV_Target
 {
     /* No sun shading on this multiply pass; reading every input keeps the
      * Direct3D 12 signature lined up with the vertex shader. */
-    float  keep  = (input.position.x + input.fogDepth + input.worldPos.x) * 1e-30;
+    float  keep  = (input.position.x + input.fogDepth + input.worldPos.x + input.smoothN.x) * 1e-30;
     float4 color = sceneTexture.Sample(sceneSampler, input.uv);
     if (color.a < 0.5) discard;
 

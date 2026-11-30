@@ -6,7 +6,7 @@ The aim: Fatal Racing as it might have looked with full 3D-card rendering of the
 
 Source: branch `renacida-mods` of https://github.com/RenacidaMods/FAT3D. One commit per change; most are behind a setting. Nothing here needs or ships game files: players use their own copy of Fatal Racing.
 
-Last updated: 28/11/2026.
+Last updated: 30/11/2026.
 
 ---
 
@@ -70,7 +70,7 @@ All of these share **one sun** (`scene_render_gpu_sun_direction()`: towards (0.6
 
 **Soft clouds:** the five cloud tiles (gentex 8 to 12; each cloud picks one at random) are redrawn from the originals' shapes with real see-through edges (part of the texture pack, which each player makes from their own copy).
 
-**Sun shading:** the world pixel shaders take the flat face normal from the screen-space change in world position, turn it towards the camera and light it half-Lambert from the sun, measured against flat ground: level surfaces keep their exact colour, faces turned away from the sun darken (about half at 100%), faces towards it brighten a little. Trees (camera-facing cut-outs), clouds, glass and shadows aren't shaded. Cars use their smoothed normals.
+**Sun shading:** each world-quad corner gets a smoothed normal (the size-weighted average of the faces meeting there, counting only faces within about 35 degrees of its own, so creases such as road to wall and building corners stay sharp), which the world pixel shaders blend across the face; surfaces without one use the flat face normal from the screen-space change in world position. The shaders turn it towards the camera and light it half-Lambert from the sun, measured against flat ground: level surfaces keep their exact colour, faces turned away from the sun darken (about half at 100%), faces towards it brighten a little. Trees (camera-facing cut-outs), clouds, glass and shadows aren't shaded. Cars use their smoothed normals. From 30/11/2026 the road is smoothed too: with flat face normals, its many slightly differently tilted sections showed as light and dark bands (about 0.1 ms a frame on the CPU).
 
 **Real car shadows:** each frame the car bodies are drawn from the sun's view into a 2048x2048 depth map (an orthographic box 12,000 units across, centred just ahead of the camera and snapped to whole texels so shadows don't shimmer). The world shaders project their own position into that view and darken where a car is nearer the sun, with soft edges from a 3x3 grid of 2x2 gathers, fading out at the edge of the map. Shadows fall over kerbs, banking and walls. Only cars cast, so the road never shadows itself. While on, the classic flat car shadows aren't drawn; 0% brings them back, and the game's shadows option still turns all car shadows off. Limit: cars more than about 9 car lengths from the view have no shadow.
 

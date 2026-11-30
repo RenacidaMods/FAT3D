@@ -7,6 +7,7 @@ struct VertexInput
 {
     float3 position : TEXCOORD0;
     float2 uv       : TEXCOORD1;
+    float3 normal   : TEXCOORD2;   /* FAT3D: smoothed corner normal (world), 0 = flat face */
 };
 
 struct VertexOutput
@@ -15,6 +16,7 @@ struct VertexOutput
     float2 uv       : TEXCOORD0;
     float  fogDepth : TEXCOORD1;
     float3 worldPos : TEXCOORD2;   /* world quads: VP only, so input is world space */
+    float3 smoothN  : TEXCOORD3;   /* FAT3D: for sun shading */
 };
 
 VertexOutput main(VertexInput input)
@@ -24,5 +26,6 @@ VertexOutput main(VertexInput input)
     output.uv       = input.uv;
     output.fogDepth = output.position.w;
     output.worldPos = input.position;
+    output.smoothN  = input.normal;
     return output;
 }
