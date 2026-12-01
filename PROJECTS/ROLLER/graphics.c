@@ -1011,6 +1011,11 @@ void init_remap(uint8 *pTextureBaseAddr, int iRemapType, int iNumBlocks, int iIs
   int iAvgR; // [esp+2Ch] [ebp-14h]
   int iDominantColorSearch; // [esp+30h] [ebp-10h]
 
+  /* FAT3D: InitRemaps can name a car texture bank that isn't loaded (its
+   * count left over from an earlier load); there's nothing to read. */
+  if (!pTextureBaseAddr)
+    return;
+
   // Determine block size based on resolution
   if (iIsLowRes)
     iBlockSize = 32;

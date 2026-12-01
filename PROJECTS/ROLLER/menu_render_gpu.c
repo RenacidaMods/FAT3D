@@ -2301,6 +2301,9 @@ void menu_render_gpu_free_small_cars(MenuRendererGPU *r)
             FreeMeshPreview(r->device, &r->smallCarMesh[i], r->whiteTexture);
         if (r->smallCarTexSlot[i] > 0) {
             fre((void **)&cartex_vga[r->smallCarTexSlot[i] - 1]);
+            /* and its block count, or the next race's InitRemaps reads the
+             * empty slot (crashed after the winner screen, 1/12/2026) */
+            num_textures[r->smallCarTexSlot[i] - 1] = 0;
             r->smallCarTexSlot[i] = 0;
         }
     }
