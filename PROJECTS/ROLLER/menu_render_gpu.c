@@ -1606,8 +1606,21 @@ void menu_render_gpu_scaled_text(MenuRendererGPU *r, int fontSlot, const char *t
                              : 0.0f;
 
     if (bHD && bOutlined) {
+        /* FAT3D: the 1995 letters outside clipLeft..clipRight are skipped
+         * (the graphics page's PERSPECTIVE CORRECTION loses "PERS" under the
+         * left panel); the modern line is squeezed to fit there instead,
+         * keeping its alignment point. */
+        float limit = scaledWidth, room;
+        if (alignment == 2)
+            room = (float)(x - clipLeft);
+        else if (alignment == 1)
+            room = 2.0f * fminf((float)(x - clipLeft), (float)(clipRight - x));
+        else
+            room = (float)(clipRight - x);
+        if (room > 0.0f && room < limit)
+            limit = room;
         FontHDDrawOutlinedLine(r, fontSlot, text, mappingTable, charVOffsets, (float)x, y,
-                               (float)y + hdBaseScaled, scaledWidth, (int)alignment,
+                               (float)y + hdBaseScaled, limit, (int)alignment,
                                (float)hdCap * scale, scale, (uint8)colorReplace, pal);
         return;
     }
