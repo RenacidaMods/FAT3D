@@ -3436,6 +3436,7 @@ static void ChampionshipWinnerShowFrame(void)
 
   pbyScreenBuffer = scrbuf;
   pszCurrentFrameData = (char *)front_vga[0] + 256000 * iChampionshipWinnerCurrentFrame;// Calculate pointer to current animation frame data
+  menu_render_show_sharp_frame(GetMenuRenderer(), iChampionshipWinnerCurrentFrame); // FAT3D
   if (SVGA_ON)
     uiBufferSize = 256000;
   else
@@ -3468,6 +3469,11 @@ void ChampionshipWinnerEnter(void)
     iChampionshipWinnerDuration = 720;
   else
     iChampionshipWinnerDuration = 180;
+  /* FAT3D: "Sharp menu pictures": every frame smoothed once, shown by the
+   * GPU menu renderer in place of the 1995 frame (menu_render.h). */
+  if (g_bModernMenuArt && g_iCRTFilterMode == 0 && SVGA_ON)
+    menu_render_make_sharp_frames(GetMenuRenderer(), (const uint8 *)front_vga[0],
+                                  iChampionshipWinnerNumAnimFrames, 640, 400, palette);
   iChampionshipWinnerCurrentFrame = 0;          // Copy first frame to screen buffer
   iChampionshipWinnerFrameTimer = 0;
   iChampionshipWinnerActive = -1;
@@ -3519,6 +3525,7 @@ void ChampionshipWinnerExit(void)
   if (fade_palette_active())
     fade_palette_finish();
   fre((void **)front_vga);                      // Clean up championship image resources
+  menu_render_free_sharp_frames(GetMenuRenderer()); // FAT3D
   iChampionshipWinnerActive = 0;
   eChampionshipWinnerPhase = eFUNC3_SCREEN_PHASE_INACTIVE;
 }

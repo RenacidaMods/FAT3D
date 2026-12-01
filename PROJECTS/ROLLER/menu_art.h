@@ -19,4 +19,10 @@
  * isn't one of these. pixels: the 8-bit picture, w x h; pal: its palette. */
 uint8 *menu_art_make(const uint8 *pixels, int w, int h, const tColor *pal, int *pOutW, int *pOutH);
 
+/* Any whole-screen picture, smoothed without blurring its edges (the dither
+ * and colour steps go, outlines stay), scaled up by scale; for pictures that
+ * aren't recognised, such as the championship winner's animation frames. */
+uint8 *menu_art_make_picture(const uint8 *pixels, int w, int h, const tColor *pal, int scale,
+                             int *pOutW, int *pOutH);
+
 #endif

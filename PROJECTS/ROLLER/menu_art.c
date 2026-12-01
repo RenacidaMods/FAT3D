@@ -9,6 +9,9 @@
 /* FAT3D: "Sharp menu pictures" (see menu_art.h). */
 
 #define BG_SCALE        4       /* the background is soft: 4x is plenty */
+#define PIC_RADIUS      2       /* menu_art_make_picture: edge-keeping smoothing */
+#define PIC_SPACE_SIGMA 1.0f
+#define PIC_RANGE_SIGMA 20.0f   /* colour distance (0..255 RGB) that still blends */
 #define BG_SIGMA        1.6f    /* blur in 1995 pixels: removes the colour steps, keeps the swirl */
 #define BG_RADIUS       5
 #define ICON_EDGE       0.2f    /* half-width of the sharpened edge (0..0.5 of the colour change) */
@@ -551,4 +554,85 @@ uint8 *menu_art_make(const uint8 *pixels, int w, int h, const tColor *pal, int *
         case MENU_ART_KIND_WORD:       return make_word(pixels, w, h, lut, e, pOutW, pOutH);
         default:                       return NULL;
     }
+}
+
+uint8 *menu_art_make_picture(const uint8 *pixels, int w, int h, const tColor *pal, int scale,
+                             int *pOutW, int *pOutH)
+{
+    if (!pixels || !pal || w <= 0 || h <= 0 || scale < 1) return NULL;
+    RGBf lut[256];
+    palette_rgb(pal, lut);
+
+    /* Edge-keeping smoothing: each pixel is a blend of its neighbours within
+     * PIC_RADIUS, weighted by distance and by how close their colour is, so
+     * the dither and colour steps melt away but edges (the trophy's thin
+     * frame, the lettering) stay put. The colours are palette entries, so
+     * the colour weights are one table. */
+    static float range[256][256];
+    for (int i = 0; i < 256; i++)
+        for (int j = i; j < 256; j++) {
+            float dr = lut[i][0] - lut[j][0], dg = lut[i][1] - lut[j][1], db = lut[i][2] - lut[j][2];
+            range[i][j] = range[j][i] =
+                expf(-(dr * dr + dg * dg + db * db) / (2.0f * PIC_RANGE_SIGMA * PIC_RANGE_SIGMA));
+        }
+    float space[2 * PIC_RADIUS + 1][2 * PIC_RADIUS + 1];
+    for (int dy = -PIC_RADIUS; dy <= PIC_RADIUS; dy++)
+        for (int dx = -PIC_RADIUS; dx <= PIC_RADIUS; dx++)
+            space[dy + PIC_RADIUS][dx + PIC_RADIUS] =
+                expf(-(float)(dx * dx + dy * dy) / (2.0f * PIC_SPACE_SIGMA * PIC_SPACE_SIGMA));
+
+    int W = w * scale, H = h * scale;
+    float *b = malloc(sizeof(float) * 3 * (size_t)w * h);
+    float *wide = malloc(sizeof(float) * 3 * (size_t)W * h);
+    uint8 *out = malloc((size_t)W * H * 4);
+    Taps *tx = make_taps(w, scale), *ty = make_taps(h, scale);
+    if (!b || !wide || !out || !tx || !ty) {
+        free(b); free(wide); free(out); free(tx); free(ty);
+        return NULL;
+    }
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            uint8 c0 = pixels[y * w + x];
+            float s[3] = { 0, 0, 0 }, ws = 0.0f;
+            for (int dy = -PIC_RADIUS; dy <= PIC_RADIUS; dy++) {
+                int yy = y + dy;
+                if (yy < 0 || yy >= h) continue;
+                for (int dx = -PIC_RADIUS; dx <= PIC_RADIUS; dx++) {
+                    int xx = x + dx;
+                    if (xx < 0 || xx >= w) continue;
+                    uint8 c = pixels[yy * w + xx];
+                    float kw = space[dy + PIC_RADIUS][dx + PIC_RADIUS] * range[c0][c];
+                    s[0] += kw * lut[c][0]; s[1] += kw * lut[c][1]; s[2] += kw * lut[c][2];
+                    ws += kw;
+                }
+            }
+            float *o = &b[3 * (y * w + x)];
+            o[0] = s[0] / ws; o[1] = s[1] / ws; o[2] = s[2] / ws;
+        }
+    }
+    /* scaled up (Catmull-Rom) across, then down, rounding with a little noise */
+    for (int y = 0; y < h; y++)
+        for (int X = 0; X < W; X++) {
+            float *o = &wide[3 * ((size_t)y * W + X)];
+            o[0] = o[1] = o[2] = 0.0f;
+            for (int i = 0; i < 4; i++) {
+                const float *c = &b[3 * (y * w + tx[X].src[i])];
+                o[0] += tx[X].w[i] * c[0]; o[1] += tx[X].w[i] * c[1]; o[2] += tx[X].w[i] * c[2];
+            }
+        }
+    for (int Y = 0; Y < H; Y++)
+        for (int X = 0; X < W; X++) {
+            float s[3] = { 0, 0, 0 };
+            for (int j = 0; j < 4; j++) {
+                const float *c = &wide[3 * ((size_t)ty[Y].src[j] * W + X)];
+                s[0] += ty[Y].w[j] * c[0]; s[1] += ty[Y].w[j] * c[1]; s[2] += ty[Y].w[j] * c[2];
+            }
+            float n = noise((uint32)X, (uint32)Y);
+            uint8 *o = &out[4 * ((size_t)Y * W + X)];
+            o[0] = to_byte(s[0] + n); o[1] = to_byte(s[1] + n); o[2] = to_byte(s[2] + n);
+            o[3] = 255;
+        }
+    free(b); free(wide); free(tx); free(ty);
+    *pOutW = W; *pOutH = H;
+    return out;
 }

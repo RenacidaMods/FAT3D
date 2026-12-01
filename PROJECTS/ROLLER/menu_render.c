@@ -186,6 +186,47 @@ int menu_render_picture_ready(MenuRenderer *renderer) {
 #endif
 }
 
+/* FAT3D: sharp frames for a whole-screen animation (menu_render_gpu.h). */
+void menu_render_make_sharp_frames(MenuRenderer *renderer, const uint8 *frames, int count,
+                                   int w, int h, const tColor *palette) {
+#if defined(IS_WASM)
+    (void)renderer; (void)frames; (void)count; (void)w; (void)h; (void)palette;
+#else
+    if (renderer && renderer->gpu &&
+        (renderer->mode == MENU_RENDER_GPU || renderer->pendingMode == MENU_RENDER_GPU))
+        menu_render_gpu_make_sharp_frames(renderer->gpu, frames, count, w, h, palette);
+#endif
+}
+
+void menu_render_show_sharp_frame(MenuRenderer *renderer, int frame) {
+#if defined(IS_WASM)
+    (void)renderer; (void)frame;
+#else
+    if (renderer && renderer->gpu)
+        menu_render_gpu_show_sharp_frame(renderer->gpu, frame);
+#endif
+}
+
+int menu_render_sharp_frame_active(MenuRenderer *renderer) {
+#if defined(IS_WASM)
+    (void)renderer;
+    return 0;
+#else
+    return renderer && renderer->gpu &&
+           (renderer->mode == MENU_RENDER_GPU || renderer->pendingMode == MENU_RENDER_GPU) &&
+           menu_render_gpu_sharp_frame_active(renderer->gpu);
+#endif
+}
+
+void menu_render_free_sharp_frames(MenuRenderer *renderer) {
+#if defined(IS_WASM)
+    (void)renderer;
+#else
+    if (renderer && renderer->gpu)
+        menu_render_gpu_free_sharp_frames(renderer->gpu);
+#endif
+}
+
 void menu_render_free_small_cars(MenuRenderer *renderer) {
 #if defined(IS_WASM)
     (void)renderer;

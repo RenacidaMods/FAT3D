@@ -179,6 +179,12 @@ struct MenuRendererGPU {
     SDL_GPUTexture *picture;
     SDL_GPUTransferBuffer *pictureTransfer;
 
+    /* FAT3D: "Sharp menu pictures" for a picture screen that isn't a menu
+     * (the championship winner's animation): smoothed frames, one shown. */
+    SDL_GPUTexture *sharpFrames[SHARP_FRAMES_MAX];
+    int sharpFrameCount;
+    int sharpFrame;
+
 };
 
 //---------------------------------------------------------------------------
@@ -753,6 +759,7 @@ void menu_render_gpu_destroy(MenuRendererGPU *r)
     if (r->fontHD) SDL_ReleaseGPUTexture(r->device, r->fontHD);
     if (r->offscreen) SDL_ReleaseGPUTexture(r->device, r->offscreen);
     if (r->picture) SDL_ReleaseGPUTexture(r->device, r->picture);
+    menu_render_gpu_free_sharp_frames(r);
     if (r->pictureTransfer) SDL_ReleaseGPUTransferBuffer(r->device, r->pictureTransfer);
     FreeMeshPreview(r->device, &r->carMesh, r->whiteTexture);
     for (int i = 0; i < 8; i++)
@@ -1733,8 +1740,31 @@ bool menu_render_gpu_present_picture(MenuRendererGPU *r, const uint8 *indexed, c
     r->fadeAlpha = 0.0f;
     r->fadeActive = 0;
 
+    /* FAT3D: how far the screen has faded (the picture and the letters fade
+     * with the palette itself; the 3D cars and a sharp frame by this). */
+    float fLit = 1.0f;
+    {
+        int iNow = 0, iFull = 0;
+        for (int c = 0; c < 256; c++) {
+            iNow += pal[c].byR + pal[c].byG + pal[c].byB;
+            iFull += palette[c].byR + palette[c].byG + palette[c].byB;
+        }
+        if (iFull > 0 && iNow < iFull) fLit = (float)iNow / (float)iFull;
+    }
+    SDL_GPUTexture *sharp = menu_render_gpu_sharp_frame_active(r) ? r->sharpFrames[r->sharpFrame] : NULL;
+
     menu_render_gpu_begin_frame(r);
-    if (r->cmdBuf) {
+    if (r->cmdBuf && sharp) {
+        EmitQuad(r, 0, 0, (float)W, (float)H, 0, 0, 1, 1);
+        int before = r->drawCommandCount;
+        RecordDraw(r, sharp, 1.0f, -1, NULL);
+        if (r->drawCommandCount > before)
+            r->drawCommands[r->drawCommandCount - 1].smooth = true;
+        if (fLit < 1.0f && r->blackTexture) {
+            EmitQuad(r, 0, 0, (float)W, (float)H, 0, 0, 1, 1);
+            RecordDraw(r, r->blackTexture, 1.0f - fLit, -1, NULL);
+        }
+    } else if (r->cmdBuf) {
         uint8 *px = SDL_MapGPUTransferBuffer(r->device, r->pictureTransfer, true);
         if (px) {
             for (Uint32 i = 0; i < W * H; i++) {
@@ -1761,17 +1791,6 @@ bool menu_render_gpu_present_picture(MenuRendererGPU *r, const uint8 *indexed, c
 
         const PictureTextGlyph *g = picture_text_glyphs();
         int n = picture_text_count();
-        /* FAT3D: how far the screen has faded, for the 3D cars (the picture
-         * and the letters fade with the palette itself). */
-        float fLit = 1.0f;
-        {
-            int iNow = 0, iFull = 0;
-            for (int c = 0; c < 256; c++) {
-                iNow += pal[c].byR + pal[c].byG + pal[c].byB;
-                iFull += palette[c].byR + palette[c].byG + palette[c].byB;
-            }
-            if (iFull > 0 && iNow < iFull) fLit = (float)iNow / (float)iFull;
-        }
         if (n > 0 && FontHDLoad(r)) {
             for (int i = 0; i < n; ) {
                 if (g[i].byKind == PICTURE_TEXT_CAR) {
@@ -2368,6 +2387,50 @@ static const MeshPreview *SmallCarMesh(MenuRendererGPU *r, int iDesign)
     if (!bBuilt) return NULL;
     r->smallCarAdvanced[iDesign] = wantAdvanced;
     return m;
+}
+
+bool menu_render_gpu_make_sharp_frames(MenuRendererGPU *r, const uint8 *frames, int count,
+                                       int w, int h, const tColor *pal)
+{
+    menu_render_gpu_free_sharp_frames(r);
+    if (!r || !frames || !pal || count < 1 || count > SHARP_FRAMES_MAX) return false;
+    for (int i = 0; i < count; i++) {
+        int sw = 0, sh = 0;
+        /* 2x: the frames are soft once smoothed, and there are a dozen */
+        uint8 *rgba = menu_art_make_picture(frames + (size_t)i * w * h, w, h, pal, 2, &sw, &sh);
+        if (!rgba) break;
+        r->sharpFrames[i] = scene_render_gpu_upload_rgba(r->device, rgba, sw, sh, true);
+        free(rgba);
+        if (!r->sharpFrames[i]) break;
+        r->sharpFrameCount = i + 1;
+    }
+    if (r->sharpFrameCount != count) {
+        menu_render_gpu_free_sharp_frames(r);
+        return false;
+    }
+    return true;
+}
+
+void menu_render_gpu_show_sharp_frame(MenuRendererGPU *r, int frame)
+{
+    if (r) r->sharpFrame = frame;
+}
+
+bool menu_render_gpu_sharp_frame_active(MenuRendererGPU *r)
+{
+    return r && g_bModernMenuArt && g_iCRTFilterMode == 0 &&
+           r->sharpFrame >= 0 && r->sharpFrame < r->sharpFrameCount && r->sharpFrames[r->sharpFrame];
+}
+
+void menu_render_gpu_free_sharp_frames(MenuRendererGPU *r)
+{
+    if (!r) return;
+    for (int i = 0; i < SHARP_FRAMES_MAX; i++) {
+        if (r->sharpFrames[i]) SDL_ReleaseGPUTexture(r->device, r->sharpFrames[i]);
+        r->sharpFrames[i] = NULL;
+    }
+    r->sharpFrameCount = 0;
+    r->sharpFrame = -1;
 }
 
 void menu_render_gpu_free_small_cars(MenuRendererGPU *r)

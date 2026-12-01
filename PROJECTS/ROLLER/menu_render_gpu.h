@@ -82,6 +82,17 @@ void menu_render_gpu_load_car_mesh(MenuRendererGPU *renderer, int carIdx, const 
 void menu_render_gpu_free_car_mesh(MenuRendererGPU *renderer);
 // FAT3D: frees the small 3D cars of the results tables (picture_text_end).
 void menu_render_gpu_free_small_cars(MenuRendererGPU *renderer);
+
+/* FAT3D: "Sharp menu pictures" for a whole-screen animation shown with
+ * menu_render_gpu_present_picture (the championship winner): every frame
+ * (w x h, one after another) smoothed and uploaded once; then the frame to
+ * show instead of the 1995 picture, -1 for none. */
+#define SHARP_FRAMES_MAX 16
+bool menu_render_gpu_make_sharp_frames(MenuRendererGPU *renderer, const uint8 *frames, int count,
+                                       int w, int h, const tColor *pal);
+void menu_render_gpu_show_sharp_frame(MenuRendererGPU *renderer, int frame);
+bool menu_render_gpu_sharp_frame_active(MenuRendererGPU *renderer);
+void menu_render_gpu_free_sharp_frames(MenuRendererGPU *renderer);
 void menu_render_gpu_draw_car_preview(MenuRendererGPU *renderer, float angle, float distance,
                                   int carYaw,
                                   int destX, int destY, int destW, int destH);

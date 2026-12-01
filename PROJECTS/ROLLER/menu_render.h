@@ -56,6 +56,14 @@ void menu_render_fill(MenuRenderer *renderer, int x, int y, int width,
  * on and loaded. present_picture: shows the picture through the GPU menu
  * renderer with picture_text's letters on top; 0 if the GPU menus are off. */
 int menu_render_picture_ready(MenuRenderer *renderer);
+/* FAT3D: "Sharp menu pictures" for the championship winner's animation:
+ * smooth every frame once (w x h each, one after another), then say which
+ * one is on screen; UpdateSDLWindow shows it while one is active. */
+void menu_render_make_sharp_frames(MenuRenderer *renderer, const uint8 *frames, int count,
+                                   int w, int h, const tColor *palette);
+void menu_render_show_sharp_frame(MenuRenderer *renderer, int frame);
+int menu_render_sharp_frame_active(MenuRenderer *renderer);
+void menu_render_free_sharp_frames(MenuRenderer *renderer);
 /* FAT3D: frees the small 3D cars of the results tables (called by picture_text_end). */
 void menu_render_free_small_cars(MenuRenderer *renderer);
 int menu_render_present_picture(MenuRenderer *renderer, const uint8 *indexed,

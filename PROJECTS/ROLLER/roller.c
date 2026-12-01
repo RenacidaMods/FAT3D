@@ -557,7 +557,8 @@ void UpdateSDLWindow()
   if (g_bSnapshotMode) {
     /* FAT3D: GPU snapshots of picture screens go the same way as the game
      * (with or without modern letters, so before and after match). */
-    if (SnapshotGpuActive() && picture_text_screen() &&
+    if (SnapshotGpuActive() &&
+        (picture_text_screen() || menu_render_sharp_frame_active(s_pMenuRenderer)) &&
         menu_render_present_picture(s_pMenuRenderer, scrbuf, palette))
       return; /* the screen's own palette, as SnapshotPresent uses */
     SnapshotPresent();
@@ -568,8 +569,9 @@ void UpdateSDLWindow()
   if (ROLLERGpuPresentationSuspended()) return;
 
   /* FAT3D: a picture screen with modern letters (results tables and the
-   * like): the picture plus the letters, drawn by the GPU menu renderer. */
-  if (picture_text_count() > 0 &&
+   * like): the picture plus the letters, drawn by the GPU menu renderer; or
+   * a sharp championship-winner frame (Sharp menu pictures). */
+  if ((picture_text_count() > 0 || menu_render_sharp_frame_active(s_pMenuRenderer)) &&
       menu_render_present_picture(s_pMenuRenderer, scrbuf, pal_addr))
     return;
 
