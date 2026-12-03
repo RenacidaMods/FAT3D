@@ -1,4 +1,5 @@
 #include "game_render.h"
+#include "snapshot.h"
 #include "game_render_software.h"
 #include "game_render_hardware.h"
 #include "scene_render_gpu.h"
@@ -541,9 +542,18 @@ void game_render_composite_cinema_view(GameRenderer *renderer,
  * have it (normal windowed, mirror, 2P, letterbox-default, or Native-off). */
 void game_render_begin_cinema_native(GameRenderer *renderer, int refWinH) {
     if (!renderer || renderer->mode != GAME_RENDER_GPU || !renderer->gpu) return;
-    if (!renderer->window || refWinH <= 0) return;
+    if (refWinH <= 0) return;
     int realW = 0, realH = 0;
-    SDL_GetWindowSizeInPixels(renderer->window, &realW, &realH);
+    /* FAT3D: a GPU snapshot has no window and draws into its own image
+     * (--snapshot-size), so widen to the image's shape. Before this, a 16:9
+     * snapshot was the 1995-shaped view stretched sideways. */
+    if (SnapshotGpuActive() && g_SnapshotConfig.iGpuWidth > 0 && g_SnapshotConfig.iGpuHeight > 0) {
+        realW = g_SnapshotConfig.iGpuWidth;
+        realH = g_SnapshotConfig.iGpuHeight;
+    } else {
+        if (!renderer->window) return;
+        SDL_GetWindowSizeInPixels(renderer->window, &realW, &realH);
+    }
     if (realW <= 0 || realH <= 0) return;
     double ar = (double)realW / (double)realH;
     int wideVpW = (int)((double)refWinH * ar + 0.5);
