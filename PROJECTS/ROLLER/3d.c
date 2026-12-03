@@ -5276,7 +5276,9 @@ void game_copypic(uint8 *pSrc, uint8 *pDest, int iCarIdx)
           }
         }
       }
-      if (intro && game_count[0] == -2)       // Handle intro sequence display
+      /* FAT3D: not in GPU snapshots with the HUD, so videos made from the
+       * demo replays show the race HUD without the title over it. */
+      if (intro && game_count[0] == -2 && !SnapshotGpuHud()) // Handle intro sequence display
       {
         start_zoom(&language_buffer[1792], 0);
         subzoom(&language_buffer[1856]);
