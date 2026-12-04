@@ -351,6 +351,15 @@ struct SceneRendererGPU {
     float                    hudScale;
     float                    hudMapScale;   /* bottom-left pieces (the track map) */
     bool                     hudMenuOpen;   /* in-race menu on the HUD: draw it unscaled */
+    /* FAT3D: a view wider than the HUD's own shape (widescreen) spreads the
+     * HUD to the screen's edges: each piece keeps its distance from the left
+     * or right edge instead of from the edge of a centred 1995-shaped box.
+     * Width of that box as a share of the view: hudSpreadK as last measured
+     * (read while the game draws, for hud_layer_begin), hudDrawK as used for
+     * this frame's vertices (1 = not spread, drawn in the centred box). */
+    float                    hudSpreadK;
+    float                    hudDrawK;
+    float                    hudMapVertK;
     bool                     blackBackdrop; /* 2D-only screen (cup fireworks): no sky, clear to black */
     SDL_GPUBuffer           *hudPieceVertBuf;
     SDL_GPUTransferBuffer   *hudPieceXfer;
@@ -2303,6 +2312,8 @@ SceneRendererGPU *scene_render_gpu_create(SDL_GPUDevice *device, SDL_Window *win
     r->renderScale     = 1.0f;
     r->hudScale        = 1.0f;
     r->hudMapScale     = 1.0f;
+    r->hudSpreadK      = 1.0f;
+    r->hudDrawK        = 1.0f;
     r->ssaoRadius      = 400.0f;
     r->ssaoStrength    = 1.0f;
     r->gamma           = 1.0f;
@@ -4032,10 +4043,11 @@ void scene_render_gpu_set_hud_hd(SceneRendererGPU *r, const HudHDItem *items, in
 
 /* One glyph quad for item it, its HUD rect moved by (dx, dy) HUD pixels and
  * drawn in (cr, cg, cb): mapped through the HUD scale piece holding the
- * item's centre (main layer), else the full HUD quad. */
+ * item's centre (main layer), else the full HUD quad (centred and narrowed
+ * by kx on the main layer when the HUD is spread, see hudDrawK). */
 static void hud_hd_quad(SceneGPUTexParticleVertex *v, const HudHDItem *it, const HudFontHDGlyph *g,
                         float texW, float texH, int hw, int hh,
-                        const SceneGPUHUDVertex *pieces, int nPieceVerts,
+                        const SceneGPUHUDVertex *pieces, int nPieceVerts, float kx,
                         float dx, float dy, float cr, float cg, float cb)
 {
     float u0 = (float)g->ax / texW, v0 = (float)g->ay / texH;
@@ -4057,6 +4069,10 @@ static void hud_hd_quad(SceneGPUTexParticleVertex *v, const HudHDItem *it, const
     /* UV (0,0) is NDC (-1, +1), as in hudVertBuf. */
     float nx0 = hu0 * 2.0f - 1.0f, nx1 = hu1 * 2.0f - 1.0f;
     float ny0 = 1.0f - hv0 * 2.0f, ny1 = 1.0f - hv1 * 2.0f;
+    if (it->byLayer == HUD_HD_LAYER_MAIN) {   /* FAT3D: spread HUD, see hudDrawK */
+        nx0 *= kx;
+        nx1 *= kx;
+    }
     if (it->byLayer == HUD_HD_LAYER_MAIN && pieces) {
         for (int p = 0; p + 6 <= nPieceVerts; p += 6) {
             const SceneGPUHUDVertex *a = &pieces[p], *b = &pieces[p + 2];
@@ -4084,7 +4100,7 @@ static void hud_hd_quad(SceneGPUTexParticleVertex *v, const HudHDItem *it, const
  * (the glyph in black, moved round a circle) first, then its letters, so no
  * outline covers a neighbouring letter. */
 static void upload_hud_hd(SceneRendererGPU *r, SDL_GPUCopyPass *cp, int hw, int hh,
-                          const SceneGPUHUDVertex *pieces, int nPieceVerts)
+                          const SceneGPUHUDVertex *pieces, int nPieceVerts, float kx)
 {
     r->hudHDMainVerts = r->hudHDMsgVerts = 0;
     if (!r->hudHDItems || r->hudHDCount <= 0 || !r->hudHDTex || !r->hudHDPipeline
@@ -4118,7 +4134,7 @@ static void upload_hud_hd(SceneRendererGPU *r, SDL_GPUCopyPass *cp, int hw, int 
                     const HudFontHDGlyph *g = &hud_font_hd_glyphs[ik->nGlyph];
                     if (pass == 0) {
                         for (int d = 0; d < 8 && n + 6 <= HUD_HD_MAX_VERTS; d++, n += 6)
-                            hud_hd_quad(&s_v[n], ik, g, texW, texH, hw, hh, pieces, nPieceVerts,
+                            hud_hd_quad(&s_v[n], ik, g, texW, texH, hw, hh, pieces, nPieceVerts, kx,
                                         s_afDir[d][0] * ik->fOutline, s_afDir[d][1] * ik->fOutline,
                                         0.0f, 0.0f, 0.0f);
                     } else if (n + 6 <= HUD_HD_MAX_VERTS) {
@@ -4129,7 +4145,7 @@ static void upload_hud_hd(SceneRendererGPU *r, SDL_GPUCopyPass *cp, int hw, int 
                             cg = (float)(c->byG * 255 / 63) / 255.0f;
                             cb = (float)(c->byB * 255 / 63) / 255.0f;
                         }
-                        hud_hd_quad(&s_v[n], ik, g, texW, texH, hw, hh, pieces, nPieceVerts,
+                        hud_hd_quad(&s_v[n], ik, g, texW, texH, hw, hh, pieces, nPieceVerts, kx,
                                     0.0f, 0.0f, cr, cg, cb);
                         n += 6;
                     }
@@ -4199,9 +4215,13 @@ static bool draw_hud_hd(SceneRendererGPU *r, SDL_GPURenderPass *rp, int first, i
  * index 0 = empty), scaled towards their anchors, in the same NDC/UV
  * convention as hudVertBuf: by mapScale for pieces pinned to the bottom-left
  * corner (where this game's HUD keeps the track map), by scale otherwise.
+ * FAT3D: kx < 1 spreads the HUD over a wider view (see hudDrawK): x is then in
+ * the whole view's NDC, the HUD box being kx of its width, and each piece
+ * keeps its distance from its anchor's edge of the view (centred pieces stay
+ * centred).
  * Returns the vertex count, or 0 to fall back to the unscaled full quad. */
 static int build_hud_piece_vertices(const uint8 *pix, const uint8 *cover, int w, int h,
-                                    float scale, float mapScale, SceneGPUHUDVertex *verts)
+                                    float scale, float mapScale, float kx, SceneGPUHUDVertex *verts)
 {
     int cw = (w + HUD_PIECE_CELL - 1) / HUD_PIECE_CELL;
     int ch = (h + HUD_PIECE_CELL - 1) / HUD_PIECE_CELL;
@@ -4285,6 +4305,18 @@ static int build_hud_piece_vertices(const uint8 *pix, const uint8 *cover, int w,
         /* UV (0,0) is NDC (-1, +1), as in hudVertBuf. */
         float nx0 = sx0 * 2.0f - 1.0f, nx1 = sx1 * 2.0f - 1.0f;
         float ny0 = 1.0f - sy0 * 2.0f, ny1 = 1.0f - sy1 * 2.0f;
+        if (kx < 1.0f) {   /* FAT3D: spread to the view's edges */
+            if (ax == 0.0f) {
+                nx0 = -1.0f + (nx0 + 1.0f) * kx;
+                nx1 = -1.0f + (nx1 + 1.0f) * kx;
+            } else if (ax == (float)w) {
+                nx0 = 1.0f - (1.0f - nx0) * kx;
+                nx1 = 1.0f - (1.0f - nx1) * kx;
+            } else {
+                nx0 *= kx;
+                nx1 *= kx;
+            }
+        }
         SceneGPUHUDVertex q[6] = {
             {nx0, ny0, u0, v0}, {nx1, ny0, u1, v0}, {nx1, ny1, u1, v1},
             {nx0, ny0, u0, v0}, {nx1, ny1, u1, v1}, {nx0, ny1, u0, v1}
@@ -4507,10 +4539,21 @@ static bool scene_render_gpu_end_frame_internal(SceneRendererGPU *r,
                 /* HUD scale: this frame's piece quads, uploaded in the same pass. */
                 r->hudPieceVertCount = 0;
                 const SceneGPUHUDVertex *pHudPieces = NULL;   /* FAT3D: for the modern HUD */
-                if ((r->hudScale < 0.999f || r->hudMapScale < 0.999f) && !r->hudMenuOpen) {
+                /* FAT3D: a view wider than the HUD spreads it to the edges
+                 * (see hudSpreadK), which needs the pieces even at full size.
+                 * Not in split screen, where each half has its own HUD. */
+                float spreadK = 1.0f;
+                if (!r->splitScreen) {
+                    float hudAspect = (float)hw / (float)hh;
+                    float viewAspect = (float)renderW / (float)renderH;
+                    if (viewAspect > hudAspect * 1.001f) spreadK = hudAspect / viewAspect;
+                }
+                r->hudSpreadK = spreadK;
+                if ((r->hudScale < 0.999f || r->hudMapScale < 0.999f || spreadK < 0.999f)
+                        && !r->hudMenuOpen) {
                     static SceneGPUHUDVertex s_pieceVerts[HUD_PIECE_MAX * 6];
                     int n = build_hud_piece_vertices(r->hudSrcBuf, r->hudHDCover, hw, hh, r->hudScale,
-                                                     r->hudMapScale, s_pieceVerts);
+                                                     r->hudMapScale, spreadK, s_pieceVerts);
                     if (n > 0 && !r->hudPieceVertBuf) {
                         SDL_GPUBufferCreateInfo bi = {
                             .usage = SDL_GPU_BUFFERUSAGE_VERTEX, .size = (Uint32)sizeof(s_pieceVerts)
@@ -4535,6 +4578,9 @@ static bool scene_render_gpu_end_frame_internal(SceneRendererGPU *r,
                         }
                     }
                 }
+                /* FAT3D: spread only if the pieces are drawn; otherwise the
+                 * full quad in the centred box, as before. */
+                r->hudDrawK = r->hudPieceVertCount > 0 ? spreadK : 1.0f;
 
                 /* HUD layers (see hudLayer): their own textures. */
                 for (int l = 0; l < SCENE_GPU_HUD_LAYERS; l++) {
@@ -4576,9 +4622,10 @@ static bool scene_render_gpu_end_frame_internal(SceneRendererGPU *r,
                 /* The map layer's quad: the full HUD scaled by hudMapScale
                  * towards the bottom-left corner (NDC -1,-1; UV 0,0 is the
                  * top-left, as in hudVertBuf). Rebuilt when the scale changes. */
-                upload_hud_hd(r, cp, hw, hh, pHudPieces, r->hudPieceVertCount);   /* FAT3D */
+                upload_hud_hd(r, cp, hw, hh, pHudPieces, r->hudPieceVertCount, r->hudDrawK);   /* FAT3D */
                 if (r->hudLayerDraw[SCENE_GPU_HUD_LAYER_MAP]) {
                     float ms = r->hudMapScale;
+                    float mk = r->hudDrawK;   /* FAT3D: spread, the map at the view's left edge */
                     if (!r->hudMapVertBuf) {
                         SDL_GPUBufferCreateInfo bi = {
                             .usage = SDL_GPU_BUFFERUSAGE_VERTEX, .size = 6 * (Uint32)sizeof(SceneGPUHUDVertex)
@@ -4590,8 +4637,9 @@ static bool scene_render_gpu_end_frame_internal(SceneRendererGPU *r,
                         r->hudMapVertXfer = SDL_CreateGPUTransferBuffer(r->device, &ti2);
                         r->hudMapVertScale = 0.0f;
                     }
-                    if (r->hudMapVertBuf && r->hudMapVertXfer && r->hudMapVertScale != ms) {
-                        float x1 = -1.0f + 2.0f * ms, yT = -1.0f + 2.0f * ms;
+                    if (r->hudMapVertBuf && r->hudMapVertXfer
+                            && (r->hudMapVertScale != ms || r->hudMapVertK != mk)) {
+                        float x1 = -1.0f + 2.0f * ms * mk, yT = -1.0f + 2.0f * ms;
                         SceneGPUHUDVertex q[6] = {
                             {-1.0f, yT, 0, 0}, {x1, yT, 1, 0}, {x1, -1.0f, 1, 1},
                             {-1.0f, yT, 0, 0}, {x1, -1.0f, 1, 1}, {-1.0f, -1.0f, 0, 1}
@@ -4604,9 +4652,10 @@ static bool scene_render_gpu_end_frame_internal(SceneRendererGPU *r,
                             SDL_GPUBufferRegion mdst2 = { .buffer = r->hudMapVertBuf, .size = (Uint32)sizeof(q) };
                             SDL_UploadToGPUBuffer(cp, &msrc2, &mdst2, true);
                             r->hudMapVertScale = ms;
+                            r->hudMapVertK = mk;
                         }
                     }
-                    if (r->hudMapVertScale != ms)
+                    if (r->hudMapVertScale != ms || r->hudMapVertK != mk)
                         r->hudLayerDraw[SCENE_GPU_HUD_LAYER_MAP] = false;
                 }
 
@@ -5146,7 +5195,11 @@ static bool scene_render_gpu_end_frame_internal(SceneRendererGPU *r,
                 hudVp.x = ((float)renderW - hudVp.w) * 0.5f;
             }
         }
-        SDL_SetGPUViewport(hrp, &hudVp);
+        /* FAT3D: spread HUD (hudDrawK < 1): the pieces, the main HUD's
+         * letters and the map are already placed across the whole view;
+         * zoom messages and menus still use the centred box (below). */
+        bool bHudSpread = r->hudDrawK < 0.999f;
+        SDL_SetGPUViewport(hrp, bHudSpread ? &vp : &hudVp);
         if (r->splitScreen) {
             SDL_Rect scissor = { .x = 0, .y = 0, .w = renderW / 2, .h = renderH };
             SDL_SetGPUScissor(hrp, &scissor);
@@ -5196,6 +5249,7 @@ static bool scene_render_gpu_end_frame_internal(SceneRendererGPU *r,
             SDL_BindGPUFragmentSamplers(hrp, 0, &tsb, 1);
             SDL_DrawGPUPrimitives(hrp, 6, 1, 0, 0);
         }
+        if (bHudSpread) SDL_SetGPUViewport(hrp, &hudVp);   /* FAT3D: messages in the box */
         if (r->hudLayerDraw[SCENE_GPU_HUD_LAYER_MESSAGE] && r->hudLayerTex[SCENE_GPU_HUD_LAYER_MESSAGE]) {
             SDL_PushGPUFragmentUniformData(r->cmdBuf, 0, &hpu, sizeof(hpu));
             SDL_BindGPUVertexBuffers(hrp, 0, &hvbb, 1);
@@ -5998,7 +6052,7 @@ void scene_render_gpu_set_msaa(SceneRendererGPU *r, int level)
 static void hud_layer_begin(SceneRendererGPU *r, int layer, uint8 *buf, int w, int h)
 {
     if (!r || !buf || w <= 0 || h <= 0 || r->hudLayerCapturing) return;
-    if (!(r->hudScale < 0.999f || r->hudMapScale < 0.999f)) return;
+    if (!(r->hudScale < 0.999f || r->hudMapScale < 0.999f || r->hudSpreadK < 0.999f)) return;
     if (w != r->hudLayerW || h != r->hudLayerH) {
         free(r->hudLayerSave);
         r->hudLayerSave = malloc((size_t)w * h);
