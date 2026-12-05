@@ -5067,6 +5067,9 @@ int ChampionshipOverUpdate(void)
       eFunc3ScreenPhase ePhase = eFUNC3_SCREEN_PHASE_FADE_OUT;
       if (!Func3FinishFadeOut(&ePhase))
         return 0;
+      /* FAT3D: the result screen has faded out, so its modern letters go with
+       * it (they stayed listed and were drawn over the end sequence and credits). */
+      picture_text_end();
       if (SnapshotShouldStop()) {
         eChampionshipOverPhaseCurrent = eCHAMPIONSHIP_OVER_PHASE_DONE;
         return -1;
