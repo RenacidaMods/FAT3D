@@ -56,8 +56,14 @@ def main(version, zig, out_dir):
                  '#define BUILD_DATE     "%s"\n#define BUILD_TARGET   "x86_64-windows"\n#endif\n'
                  % (tag, git("rev-parse", "HEAD"), datetime.date.today().isoformat()))
     try:
-        subprocess.run([zig, "build", "-Doptimize=ReleaseFast", "--prefix", build],
-                       cwd=SRC, check=True)
+        # A fresh cache: build_info.h is found with __has_include, and a
+        # cached build doesn't notice it appear, so the zip would get a
+        # "local" build (found 5/12/2026: the exe matched the local one).
+        cache = os.path.join(out_dir, "zig-cache")
+        shutil.rmtree(cache, ignore_errors=True)
+        subprocess.run([zig, "build", "-Doptimize=ReleaseFast", "--prefix", build,
+                        "--cache-dir", cache], cwd=SRC, check=True)
+        shutil.rmtree(cache, ignore_errors=True)
     finally:
         os.remove(INFO)
 
