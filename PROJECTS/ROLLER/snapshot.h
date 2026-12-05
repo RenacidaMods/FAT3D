@@ -73,6 +73,10 @@ void SnapshotQueueRawKey(uint8 byRawKey);
 // No-op outside snapshot mode.
 void SnapshotAdvanceTick(void);
 
+// FAT3D: writes the replay's sound to szPath as raw 16-bit stereo 44.1 kHz,
+// 1225 sample frames per replay frame, at frame * 1225. Returns 0 on success.
+int SnapshotSetAudio(const char *szPath);
+
 // Substitutes for load_fatal_config() in snapshot mode. Pins every
 // rendering-relevant global (textures_off, game_svga, game_size, view_limit,
 // allengines, cheat_mode, etc.) to a fixed default set so the captured pixels

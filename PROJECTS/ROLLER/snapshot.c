@@ -9,6 +9,7 @@
 #include "drawtrk3.h"
 #include "colision.h"
 #include "func2.h"
+#include "rollersound.h"
 #include <SDL3/SDL_filesystem.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -219,9 +220,51 @@ void SnapshotQueueRawKey(uint8 byRawKey)
 
 //-------------------------------------------------------------------------------------------------
 
+/* FAT3D: --snapshot-audio. The game's sound for a replay, as raw 16-bit
+ * stereo at DIGI_CAPTURE_RATE: each tick's 1/36 s goes at the place of the
+ * replay frame it belongs to (frame * 1225 sample frames), so frame N of the
+ * file lines up with snapshot frame N. Sound started while a frame is worked
+ * out and drawn is mixed at the start of the next tick, keyed to that frame. */
+static FILE *s_pSnapshotAudio = NULL;
+
+int SnapshotSetAudio(const char *szPath)
+{
+  if (!szPath || !*szPath)
+    return 1;
+  s_pSnapshotAudio = fopen(szPath, "wb");
+  if (!s_pSnapshotAudio)
+    return 1;
+  g_bDigiCapture = true;
+  return 0;
+}
+
+static void SnapshotAudioTick(void)
+{
+  enum { PER_TICK = DIGI_CAPTURE_RATE / 36 };
+  static float s_afMix[2 * PER_TICK];
+  static int16 s_anOut[2 * PER_TICK];
+
+  if (!s_pSnapshotAudio)
+    return;
+  memset(s_afMix, 0, sizeof(s_afMix));
+  DIGICaptureMix(s_afMix, PER_TICK);    // always pull, so time keeps moving
+  if (currentreplayframe < 0)
+    return;
+  for (int i = 0; i < 2 * PER_TICK; i++) {
+    float f = s_afMix[i];
+    if (f > 1.0f) f = 1.0f;
+    if (f < -1.0f) f = -1.0f;
+    s_anOut[i] = (int16)(f * 32767.0f);
+  }
+  if (fseek(s_pSnapshotAudio, (long)currentreplayframe * PER_TICK * 4, SEEK_SET) == 0)
+    fwrite(s_anOut, sizeof(s_anOut), 1, s_pSnapshotAudio);
+  fflush(s_pSnapshotAudio);
+}
+
 void SnapshotAdvanceTick(void)
 {
   if (!g_bSnapshotMode) return;
+  SnapshotAudioTick();
   tick_clock_step();
   SDL_SetAtomicInt(&iTicksPending, 0);
   if (!frontend_on)
@@ -246,7 +289,7 @@ void SnapshotApplyFixedSettings(void)
   view_limit = 32;           // max draw distance
   cheat_mode = 0;            // no cheats
   replay_record = 0;
-  soundon = 0;               // headless: no audio
+  soundon = g_bDigiCapture ? -1 : 0;   // headless: no audio (FAT3D: unless --snapshot-audio)
   musicon = 0;
   names_on = 1;              // standard player-name overlay setting
   level = 0;

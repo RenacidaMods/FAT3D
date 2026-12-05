@@ -118,6 +118,14 @@ void DIGIClearAllStream(void)
 {
 }
 
+bool g_bDigiCapture = false;
+
+void DIGICaptureMix(float *pfOut, int iFrames)
+{
+  (void)pfOut;
+  (void)iFrames;
+}
+
 void DIGISetMasterVolume(int iVolume)
 {
   s_iDIGIMasterVolume = iVolume;

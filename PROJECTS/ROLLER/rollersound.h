@@ -41,6 +41,11 @@ void DIGISetSampleVolume(int iHandle, int iVolume);
 void DIGISetPitch(int iHandle, int iPitch);
 void DIGISetPanLocation(int iHandle, int iPan);
 
+// FAT3D: --snapshot-audio (see rollersound.c)
+#define DIGI_CAPTURE_RATE 44100
+extern bool g_bDigiCapture;
+void DIGICaptureMix(float *pfOut, int iFrames);
+
 void UpdateSDLAudioEvents(SDL_Event e);
 
 //-------------------------------------------------------------------------------------------------

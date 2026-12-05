@@ -415,6 +415,10 @@ float digi_volume[NUM_DIGI_STREAMS];
 float digi_pan[NUM_DIGI_STREAMS]; // -1.0 (full left) to 1.0 (full right), 0.0 = center
 int digi_generation[NUM_DIGI_STREAMS];
 tSampleData digi_sample_data[NUM_DIGI_STREAMS];
+/* FAT3D: --snapshot-audio. The sample streams aren't bound to a device:
+ * DIGICaptureMix pulls each one tick at a time, so the replay's sound
+ * can be written to a file in step with its frames. */
+bool g_bDigiCapture = false;
 
 static void DIGILock(void)
 {
@@ -526,7 +530,7 @@ void DIGI_AudioStreamCallback(void *userdata, SDL_AudioStream *stream, int addit
 
 int DIGISampleStart(tSampleData *data)
 {
-  if (g_bSnapshotMode) return -1;
+  if (g_bSnapshotMode && !g_bDigiCapture) return -1;
   if (!data || !data->pSample || data->iLength <= 0)
     return -1;
 
@@ -565,7 +569,11 @@ int DIGISampleStart(tSampleData *data)
     spec.channels = 2; // Stereo (panning applied manually per-sample)
     spec.freq = 11025; // Sample rate
     spec.format = SDL_AUDIO_U8; // 8-bit unsigned audio
-    digi_stream[index] = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+    if (g_bDigiCapture) {
+      SDL_AudioSpec mix = { .format = SDL_AUDIO_F32, .channels = 2, .freq = DIGI_CAPTURE_RATE };
+      digi_stream[index] = SDL_CreateAudioStream(&spec, &mix);
+    } else
+      digi_stream[index] = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
   }
 
   if (!digi_stream[index]) {
@@ -747,6 +755,26 @@ void DIGISetPanLocation(int iHandle, int iPan)
     DIGIQueueSampleData(digi_stream[iHandle], data, fNewPan);
   }
   SDL_UnlockAudioStream(digi_stream[iHandle]);
+  DIGIUnlock();
+}
+
+/* FAT3D: --snapshot-audio. Adds the next iFrames stereo frames of every
+ * sample stream into pfOut (DIGI_CAPTURE_RATE, float), with each stream's
+ * gain and pitch, the way the audio device would mix them. Looping samples
+ * refill through their get callback as usual. */
+void DIGICaptureMix(float *pfOut, int iFrames)
+{
+  static float s_afBuf[2 * 4096];
+  if (!g_bDigiCapture || !pfOut || iFrames <= 0 || iFrames > 4096)
+    return;
+  DIGILock();
+  for (int i = 0; i < NUM_DIGI_STREAMS; i++) {
+    if (!digi_stream[i])
+      continue;
+    int iGot = SDL_GetAudioStreamData(digi_stream[i], s_afBuf, iFrames * 2 * (int)sizeof(float));
+    for (int k = 0; k < iGot / (int)sizeof(float); k++)
+      pfOut[k] += s_afBuf[k];
+  }
   DIGIUnlock();
 }
 

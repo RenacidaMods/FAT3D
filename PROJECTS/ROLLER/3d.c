@@ -3103,6 +3103,13 @@ int main(int argc, const char **argv, const char **envp)
         return 1;
       }
       consumed = 2;
+    } else if (strcmp(argv[i], "--snapshot-audio") == 0) {
+      /* FAT3D: write the replay's sound to a file (see snapshot.c) */
+      if (i + 1 >= argc || SnapshotSetAudio(argv[i + 1]) != 0) {
+        cli_fprintf(stderr, "ERROR: '--snapshot-audio' expects a file it can write\n");
+        return 1;
+      }
+      consumed = 2;
     } else if (strcmp(argv[i], "--snapshot-hud") == 0) {
       g_SnapshotConfig.bGpuHud = 1;   /* FAT3D: keep the race HUD in GPU snapshots */
       consumed = 1;
