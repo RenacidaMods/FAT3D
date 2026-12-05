@@ -708,6 +708,10 @@ void draw_smoke(uint8 *pScrBuf, int iPlayerCarIdx)
           if ((iColor & 0x100) == 0)          // SURFACE_FLAG_APPLY_TEXTURE
           {
           RENDER_POLYFLAT:
+            /* FAT3D: an overlay in front of the scene, as in 1995, not at
+             * whatever depth the last car's puff left set (which hid parts
+             * of it behind walls on the GPU renderer). */
+            game_render_set_particle_depth(g_pGameRenderer, 0.0f);
             game_render_quad_screen(g_pGameRenderer, &CarPol, TEXTURE_HANDLE_INVALID, NULL); // Render flat (untextured) polygon
             goto NEXT_PARTICLE;
           }
@@ -739,6 +743,15 @@ void draw_smoke(uint8 *pScrBuf, int iPlayerCarIdx)
           if ((uiColor2 & 0x100) == 0)        // SURFACE_FLAG_APPLY_TEXTURE
             goto RENDER_POLYFLAT;               // Check texture flag - 0x100 bit indicates textured polygon
         }
+        {
+          /* FAT3D: "Modern smoke and fire" for this overlay too. It is the
+           * watched car's own smoke and flames in the in-car views, drawn
+           * flat over the picture as in 1995. Same steady per-slot seed as
+           * car_smoke_draw. */
+          float fSeed = (float)(iPlayerCarIdx * 32 + (int)(pCarSpray - CarSpray[iPlayerCarIdx])) * 0.6180339887f;
+          game_render_set_particle_seed(g_pGameRenderer, fSeed - floorf(fSeed));
+        }
+        game_render_set_particle_depth(g_pGameRenderer, 0.0f);   /* FAT3D: see RENDER_POLYFLAT */
         game_render_quad_screen(g_pGameRenderer, &CarPol, game_render_get_texture_handle(g_pGameRenderer, 18), NULL); // Render textured polygon using car texture
       }
     NEXT_PARTICLE:
